@@ -1,5 +1,5 @@
 // 아이 화면, 축하 장면, 선물 화면
-import { h } from './dom.js';
+import { h, showPhoto } from './dom.js';
 import { isBoardFull, remaining, boardColumns } from './board.js';
 import { starSvg } from './star-svg.js';
 
@@ -18,7 +18,7 @@ function boardView(state) {
 function rewardView(state, photoUrl) {
   const left = remaining(state);
   return h('div', { class: 'reward' },
-    photoUrl ? h('img', { class: 'reward-photo', src: photoUrl, alt: '선물' }) : h('span', { class: 'reward-icon' }, '🎁'),
+    photoUrl ? h('img', { class: 'reward-photo', src: photoUrl, alt: '선물', onclick: () => showPhoto(photoUrl, state.rewardText) }) : h('span', { class: 'reward-icon' }, '🎁'),
     h('div', { class: 'reward-text' },
       h('div', { class: 'reward-stars', 'aria-hidden': 'true' }, Array.from({ length: Math.min(left, 10) }, () => starSvg('empty', { size: 20 })), left > 10 ? '…' : null),
       h('div', {}, left > 0 ? `${left}개 남았어!` : '다 모았어!'),
@@ -37,7 +37,7 @@ export function renderKid(root, state, { actions, photoUrl }) {
       h('section', { class: 'gift-day' },
         h('div', { class: 'gift-burst' }, starSvg('filled', { size: 56, sparkle: true }), starSvg('bonus', { size: 44 }), starSvg('filled', { size: 56, sparkle: true })),
         h('h2', {}, '선물 받는 날!'),
-        photoUrl ? h('img', { class: 'gift-photo', src: photoUrl, alt: '선물' }) : h('div', { class: 'gift-icon' }, '🎁'),
+        photoUrl ? h('img', { class: 'gift-photo', src: photoUrl, alt: '선물', onclick: () => showPhoto(photoUrl, state.rewardText) }) : h('div', { class: 'gift-icon' }, '🎁'),
         state.rewardText ? h('p', { class: 'gift-name' }, state.rewardText) : null,
         h('p', { class: 'hint' }, '엄마·아빠가 ⚙️에서 "선물 줬어요"를 누르면 새 별판이 시작돼요'))));
     return;

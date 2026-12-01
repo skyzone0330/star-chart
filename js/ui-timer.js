@@ -39,15 +39,9 @@ export function installTimer(app) {
   const { root, getState, setState, go, actions, registerScreen } = app;
   let busyAlarm = false;
 
-  // 경고·끝 알림은 캐릭터 목소리로 말함 (녹음은 내용이 정해져 있어서)
-  async function sayAlert(text) {
-    const s = getState();
-    if (!s.settings.sound) return;
-    sound.softBell();
-    const chars = s.voices.filter(v => v.kind === 'character').map(v => ({ ...v, purpose: 'alert' }));
-    const voice = pickVoice(chars, 'alert', { hasKoreanTTS: app.env.ttsOk });
-    await delay(600);
-    await speak(voice, text);
+  // 1분 전·끝 알림은 알림음으로 (화면에는 글씨로 보임)
+  function sayAlert() {
+    if (getState().settings.sound) sound.play('bell', getState().settings.bellSound);
   }
 
   // ---- 타이머 설정 화면 ----
@@ -193,14 +187,11 @@ export function installTimer(app) {
       h('button', { class: 'done-btn', onclick: () => closed() }, '알겠어요!'));
     document.body.append(el);
     if (s.settings.sound) {
-      sound.softBell();
-      let voice = s.voices.find(v => v.id === alarm.voiceId && v.enabled);
-      if (!voice) {
-        const pool = s.voices.filter(v => v.kind === 'recording' && v.purpose === 'alert')
-          .concat(s.voices.filter(v => v.kind === 'character').map(v => ({ ...v, purpose: 'alert' })));
-        voice = pickVoice(pool, 'alert', { hasKoreanTTS: app.env.ttsOk });
-      }
-      delay(700).then(() => speak(voice, text));
+      sound.play('bell', getState().settings.bellSound);
+      // 알림용 가족 녹음이 있으면 알림음 뒤에 틀어 줌
+      const voice = s.voices.find(v => v.id === alarm.voiceId && v.enabled)
+        || pickVoice(s.voices, 'alert', { hasKoreanTTS: false });
+      if (voice) delay(900).then(() => speak(voice));
     }
     await closedP;
     el.remove();
@@ -220,8 +211,8 @@ export function installTimer(app) {
       const { timer, events } = timerEvents(s.activeTimer, now);
       if (events.length) {
         setState({ ...s, activeTimer: timer });
-        if (events.includes('end')) sayAlert('시간 다 됐어요!');
-        else if (events.includes('warn')) sayAlert('1분 남았어!');
+        if (events.includes('end')) sayAlert();
+        else if (events.includes('warn')) sayAlert();
       }
       if (app.env.screen === 'timer') updateTimerView();
     }

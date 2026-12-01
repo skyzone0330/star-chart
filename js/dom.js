@@ -17,3 +17,13 @@ export function h(tag, props = {}, ...children) {
 }
 
 export const delay = ms => new Promise(r => setTimeout(r, ms));
+
+// 사진 크게 보기 (화면 아무 곳이나 누르면 닫힘)
+export function showPhoto(url, caption = '') {
+  if (!url) return;
+  const view = h('div', { class: 'overlay photo-view', role: 'dialog', 'aria-label': caption || '사진 크게 보기', onclick: () => view.remove() },
+    h('img', { src: url, alt: caption || '선물 사진' }),
+    caption ? h('p', { class: 'photo-caption' }, caption) : null,
+    h('p', { class: 'photo-close' }, '화면을 누르면 닫혀요'));
+  document.body.append(view);
+}

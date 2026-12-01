@@ -1,0 +1,6 @@
+효과음 출처
+
+모든 효과음(success-*.mp3, reward-*.mp3, bell-*.mp3)은 Pixabay에서 가족이 직접 고른 소리예요.
+- Pixabay 효과음: https://pixabay.com/ko/sound-effects/
+- Pixabay Content License: https://pixabay.com/service/license-summary/
+- 앱의 일부로만 사용하며, 소리 파일만 따로 배포하거나 판매하지 않아요.

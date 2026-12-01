@@ -1,8 +1,8 @@
 // 부모 잠금(곱셈 문제)과 부모 메뉴
-import { h } from './dom.js';
+import { h, showPhoto } from './dom.js';
 import { uid, loadState, saveState } from './state.js';
 import { undoLastStar, completeBoard, isBoardFull } from './board.js';
-import { CHARACTER_PRESETS, speak, fillPhrase } from './voices.js';
+import { speak } from './voices.js';
 import * as sound from './sound.js';
 import { putBlob, getBlob, deleteBlob, listBlobIds } from './media-db.js';
 import { exportBackup, parseBackup } from './backup.js';
@@ -117,6 +117,14 @@ export function installParent(app) {
           Array.from({ length: 26 }, (_, i) => i + 5).map(n => h('option', { value: n, selected: n === s.goal }, `${n}개`)))),
       h('label', { class: 'field' }, '선물 (용돈이면 "1,000원"처럼)',
         h('input', { type: 'text', value: s.rewardText, maxlength: 30, placeholder: '예: 공룡 장난감', onchange: e => update({ rewardText: e.target.value.trim() }) })),
+      h('div', { class: 'photo-preview' },
+        s.rewardPhotoId
+          ? (app.photoUrl()
+            ? h('button', { class: 'photo-thumb', 'aria-label': '선물 사진 크게 보기', onclick: () => showPhoto(app.photoUrl(), s.rewardText) },
+              h('img', { src: app.photoUrl(), alt: '지금 선물 사진' }))
+            : h('span', { class: 'hint' }, '사진 불러오는 중…'))
+          : h('span', { class: 'photo-empty' }, '🎁', h('small', {}, '사진 없음')),
+        h('span', { class: 'hint' }, s.rewardPhotoId ? '지금 선물 사진이에요. 누르면 크게 보여요.' : '아직 선물 사진이 없어요. 사진이 없으면 아이 화면에 🎁가 보여요.')),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: () => fileIn.click() }, s.rewardPhotoId ? '📷 선물 사진 바꾸기' : '📷 선물 사진 넣기'),
         s.rewardPhotoId ? h('button', { class: 'btn', onclick: async () => {
@@ -136,24 +144,26 @@ export function installParent(app) {
   // 소리 미리 듣기
   function soundPreviewSection(s) {
     const btn = (label, fn) => h('button', { class: 'btn small', onclick: () => { sound.unlock(); fn(); } }, label);
-    const say = (preset, text) => speak({ kind: 'character', preset }, text);
-    const praise = fillPhrase('잘했어 {이름}야!', s.childName);
-    return section('preview', '🔊 소리 미리 듣기',
-      h('p', { class: 'hint' }, '폰 미디어 볼륨을 올리고 눌러 보세요. 캐릭터 목소리는 폰에 들어 있는 음성으로 나와요.'),
-      h('p', { class: 'sub' }, '효과음'),
-      h('div', { class: 'row' },
-        btn('✨ 별 받을 때', () => sound.chime()),
-        btn('🎉 별판 다 찼을 때', () => sound.fanfare()),
-        btn('🔔 타이머·알람', () => sound.softBell())),
-      h('p', { class: 'sub' }, '캐릭터 칭찬 목소리'),
-      h('div', { class: 'row' }, Object.entries(CHARACTER_PRESETS).map(([preset, p]) =>
-        btn(`${p.face} ${p.name}`, () => say(preset, praise)))),
-      h('p', { class: 'sub' }, '타이머 말소리'),
-      h('div', { class: 'row' },
-        btn('⏰ 1분 남았어!', () => { sound.softBell(); setTimeout(() => say('bear', '1분 남았어!'), 600); }),
-        btn('⏰ 시간 다 됐어요!', () => { sound.softBell(); setTimeout(() => say('bear', '시간 다 됐어요!'), 600); })),
+    return section('preview', '🔊 소리 고르기',
+      h('p', { class: 'hint' }, '폰 미디어 볼륨을 올리고 ▶로 들어 보세요. 마음에 드는 소리에서 "이걸로"를 누르면 바로 바뀌어요.'),
+      soundPicker(s, 'star', 'starSound', '✨ 별 받을 때'),
+      soundPicker(s, 'board', 'boardSound', '🎉 별판 다 찼을 때'),
+      soundPicker(s, 'bell', 'bellSound', '🔔 타이머·알람'),
       h('p', { class: 'sub' }, '축하 장면 전체'),
       h('div', { class: 'row' }, btn('⭐ 별 받기 해 보기 (별은 안 늘어요)', () => app.praise())));
+  }
+
+  // 효과음 고르기: ▶로 들어 보고 '이걸로'를 누르면 그 소리를 씀
+  function soundPicker(s, kind, key, title) {
+    const current = sound.choiceFor(kind, s.settings[key]).id;
+    return h('div', { class: 'picker-group' },
+      h('p', { class: 'sub' }, title),
+      sound.SOUND_CHOICES[kind].map(c => h('div', { class: 'sound-row' + (c.id === current ? ' on' : '') },
+        h('button', { class: 'btn small', 'aria-label': `${c.name} 듣기`, onclick: () => { sound.unlock(); sound.play(kind, c.id); } }, '▶'),
+        h('span', { class: 'sound-name' }, c.name),
+        c.id === current
+          ? h('span', { class: 'sound-on' }, '✓ 사용 중')
+          : h('button', { class: 'btn small', onclick: () => update({ settings: { ...getState().settings, [key]: c.id } }) }, '이걸로'))));
   }
 
   // 2) 할 일 버튼
@@ -189,19 +199,19 @@ export function installParent(app) {
     const rows = s.voices.map(v => h('div', { class: 'voice-row' + (v.enabled ? '' : ' off') },
       h('span', { class: 'voice-face' }, v.face),
       h('span', { class: 'voice-name' }, v.name,
-        h('small', {}, v.kind === 'character' ? ' 캐릭터' : (v.purpose === 'alert' ? ' 녹음·알림용' : ' 녹음·칭찬용'))),
-      h('button', { class: 'btn small', 'aria-label': `${v.name} 들어보기`, onclick: () => speak(v, v.kind === 'character' ? '잘했어요! 최고야!' : '') }, '▶'),
+        h('small', {}, v.purpose === 'alert' ? ' 알림용' : ' 칭찬용')),
+      h('button', { class: 'btn small', 'aria-label': `${v.name} 들어보기`, onclick: () => speak(v) }, '▶'),
       h('button', { class: 'btn small', onclick: () => setVoice(v.id, { enabled: !v.enabled }) }, v.enabled ? '켜짐' : '꺼짐'),
-      v.kind === 'recording' ? h('button', { class: 'btn danger small', onclick: async () => {
+      h('button', { class: 'btn danger small', onclick: async () => {
         if (!confirm(`'${v.name}' 녹음을 지울까요?`)) return;
         await deleteBlob(v.id);
         update({ voices: getState().voices.filter(x => x.id !== v.id), alarms: getState().alarms.map(a => (a.voiceId === v.id ? { ...a, voiceId: null } : a)) });
-      } }, '삭제') : null));
-    return section('voices', '🎤 칭찬·알림 목소리',
-      !app.env.ttsOk ? h('p', { class: 'hint' }, '이 기기는 말하기 기능이 없어서 캐릭터 목소리가 나오지 않아요. 가족 목소리를 녹음해 주세요.')
-        : app.env.koFound ? null : h('p', { class: 'hint' }, '캐릭터 목소리가 안 들리면: 폰 설정 → "텍스트 음성 변환(TTS)"에서 한국어 음성을 설치하거나, 가족 목소리를 녹음해 주세요. 무음 모드와 미디어 볼륨도 확인해 주세요.'),
-      rows, recorder(),
-      h('label', { class: 'field' }, '칭찬 문장 (한 줄에 하나, {이름}은 아이 이름으로 바뀌어요)',
+      } }, '삭제')));
+    return section('voices', '🎤 가족 목소리 녹음',
+      h('p', { class: 'hint' }, '엄마·아빠가 직접 녹음한 칭찬이 별 받을 때 효과음 뒤에 나와요. 녹음이 없으면 효과음만 나와요.'),
+      rows.length ? rows : h('p', { class: 'hint' }, '아직 녹음한 목소리가 없어요.'),
+      recorder(),
+      h('label', { class: 'field' }, '칭찬 말풍선 문장 (한 줄에 하나, {이름}은 아이 이름으로 바뀌어요)',
         h('textarea', { rows: 6, onchange: e => {
           const lines = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
           if (lines.length) update({ phrases: lines });
@@ -290,7 +300,7 @@ export function installParent(app) {
     const task = h('select', { 'aria-label': '할 일' }, s.tasks.map(t => h('option', { value: t.id, selected: editing?.taskId === t.id }, `${t.emoji} ${t.name}`)));
     const text = h('input', { type: 'text', value: editing ? editing.text || '' : '', placeholder: '예: 어린이집 갈 준비하자!', maxlength: 30, 'aria-label': '알림 문구' });
     const voice = h('select', { 'aria-label': '목소리' },
-      h('option', { value: '' }, '목소리: 자동 (알림용 녹음 또는 캐릭터)'),
+      h('option', { value: '' }, '목소리: 알림용 녹음이 있으면 그 목소리, 없으면 알림음만'),
       s.voices.map(v => h('option', { value: v.id, selected: editing?.voiceId === v.id }, `${v.face} ${v.name}${v.kind === 'recording' ? ' (녹음)' : ''}`)));
     const curMin = editing ? editing.timerMinutes : 10;
     const minutes = h('select', { 'aria-label': '자동 타이머' }, [0, 5, 10, 15, 20].map(m => h('option', { value: m, selected: m === curMin }, m ? `울린 뒤 ${m}분 타이머` : '타이머 없음')));

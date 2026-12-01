@@ -1,4 +1,5 @@
 // 앱 상태: 기본값, 불러오기, 저장
+import { choiceFor } from './sound.js';
 export const STORAGE_KEY = 'starChart.v1';
 
 export function uid() {
@@ -32,15 +33,10 @@ export function createDefaultState() {
       '멋지다 {이름}!',
       '정말 잘했어요!',
     ],
-    voices: [
-      { id: 'v-chick', kind: 'character', preset: 'chick', face: '🐥', name: '병아리', purpose: 'praise', enabled: true },
-      { id: 'v-bear', kind: 'character', preset: 'bear', face: '🐻', name: '곰돌이', purpose: 'praise', enabled: true },
-      { id: 'v-rabbit', kind: 'character', preset: 'rabbit', face: '🐰', name: '토끼', purpose: 'praise', enabled: true },
-      { id: 'v-lion', kind: 'character', preset: 'lion', face: '🦁', name: '사자', purpose: 'praise', enabled: true },
-    ],
+    voices: [], // 가족이 직접 녹음한 목소리만 들어감
     alarms: [],
     alarmFired: {},
-    settings: { sound: true, bonus: true },
+    settings: { sound: true, bonus: true, starSound: 'success-1', boardSound: 'reward-3', bellSound: 'bell-funny' },
     activeTimer: null,
   };
 }
@@ -54,7 +50,7 @@ const ITEM_OK = {
   boards: b => isObj(b) && typeof b.completedAt === 'number' && typeof b.goal === 'number',
   log: l => isObj(l) && isStr(l.taskId) && typeof l.at === 'number',
   phrases: p => isStr(p) && p.trim().length > 0,
-  voices: v => isObj(v) && isStr(v.id) && (v.kind === 'character' || v.kind === 'recording') && isStr(v.face) && isStr(v.name),
+  voices: v => isObj(v) && isStr(v.id) && v.kind === 'recording' && isStr(v.face) && isStr(v.name), // 예전 캐릭터 목소리는 버림
   alarms: a => isObj(a) && isStr(a.id) && /^\d{2}:\d{2}$/.test(a.time) && Array.isArray(a.days) && isStr(a.taskId),
 };
 const MUST_NOT_BE_EMPTY = ['tasks', 'phrases'];
@@ -80,7 +76,13 @@ export function loadState(storage = localStorage) {
     } else if (key === 'goal') {
       if (typeof val === 'number' && Number.isFinite(val)) base.goal = Math.min(GOAL_MAX, Math.max(GOAL_MIN, Math.round(val)));
     } else if (key === 'settings') {
-      if (val && typeof val === 'object') base.settings = { ...def, ...val };
+      if (val && typeof val === 'object') {
+        const st = { ...def, ...val };
+        st.starSound = choiceFor('star', st.starSound).id;
+        st.boardSound = choiceFor('board', st.boardSound).id;
+        st.bellSound = choiceFor('bell', st.bellSound).id;
+        base.settings = st;
+      }
     } else if (key === 'alarmFired') {
       if (val && typeof val === 'object') base.alarmFired = val;
     } else if (key === 'activeTimer') {

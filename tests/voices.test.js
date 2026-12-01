@@ -1,5 +1,5 @@
 import { test, assert, assertEqual } from './harness.js';
-import { pickVoice, fillPhrase, pickPhrase, CHARACTER_PRESETS } from '../js/voices.js';
+import { pickVoice, fillPhrase, pickPhrase } from '../js/voices.js';
 
 const V = [
   { id: 'c1', kind: 'character', preset: 'chick', purpose: 'praise', enabled: true },
@@ -8,10 +8,6 @@ const V = [
   { id: 'r2', kind: 'recording', purpose: 'alert', enabled: true },
 ];
 
-test('presets have 4 animals with pitch and rate', () => {
-  assertEqual(Object.keys(CHARACTER_PRESETS), ['chick', 'bear', 'rabbit', 'lion']);
-  assertEqual(CHARACTER_PRESETS.bear.face, '🐻');
-});
 test('pickVoice excludes disabled and other purpose', () => {
   const ids = new Set();
   for (let i = 0; i < 50; i++) ids.add(pickVoice(V, 'praise', { hasKoreanTTS: true }, Math.random).id);
@@ -35,14 +31,6 @@ test('pickPhrase picks from list', () => {
   assertEqual(pickPhrase(['a', 'b'], () => 0.99), 'b');
 });
 
-test('utteranceSettings uses Korean lang even when no Korean voice was listed', async () => {
-  const { utteranceSettings } = await import('../js/voices.js');
-  const s = utteranceSettings('bear', null);
-  assertEqual(s, { lang: 'ko-KR', voice: null, pitch: 0.5, rate: 0.85 });
-  const ko = { lang: 'ko_KR', name: 'Samsung' };
-  assertEqual(utteranceSettings('chick', ko).voice, ko);
-  assertEqual(utteranceSettings('unknown', null).pitch, 1.9);
-});
 test('pickVoice keeps characters when speech exists even if no Korean voice listed yet', () => {
   const v = [{ id: 'c1', kind: 'character', preset: 'chick', purpose: 'praise', enabled: true }];
   assertEqual(pickVoice(v, 'praise', { hasKoreanTTS: true }, () => 0).id, 'c1');
