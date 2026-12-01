@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>tests</title></head>
+<body><pre id="result">RUNNING</pre>
+<script type="module">
+import { runAll } from './harness.js';
+const files = ['state', 'board', 'timer', 'alarms', 'voices', 'backup', 'media-db', 'celebrate', 'sound'];
+const out = document.getElementById('result');
+const errors = [];
+for (const f of files) {
+  try { await import(`./${f}.test.js`); }
+  catch (e) { errors.push(`FAIL: load ${f}.test.js — ${e.message}`); }
+}
+const ok = await runAll(out);
+if (errors.length) { out.textContent = errors.join('\n') + '\n' + out.textContent; document.title = 'FAIL'; }
+if (location.search.includes('report=1')) fetch('/result', { method: 'POST', body: out.textContent });
+</script></body></html>

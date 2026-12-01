@@ -1,0 +1,351 @@
+// 부모 잠금(곱셈 문제)과 부모 메뉴
+import { h } from './dom.js';
+import { uid, loadState, saveState } from './state.js';
+import { undoLastStar, completeBoard, isBoardFull } from './board.js';
+import { CHARACTER_PRESETS, speak } from './voices.js';
+import { putBlob, getBlob, deleteBlob, listBlobIds } from './media-db.js';
+import { exportBackup, parseBackup } from './backup.js';
+import { todayKey } from './alarms.js';
+
+const EMOJIS = ['🪥', '🍚', '🧸', '👕', '👟', '🛏️', '⭐', '🛁', '📚', '🎒', '🧦', '🧤', '🙏', '🚽', '🧼', '💧',
+  '🥦', '🍎', '🥛', '🍽️', '🧹', '🗑️', '🌱', '🐶', '🎨', '✏️', '🎹', '⚽', '🚲', '🤝', '💤', '🌙',
+  '😊', '💪', '🧩', '🚗', '🦷', '👖', '🧥', '🙋'];
+const FACES = ['👩', '👨', '👵', '👴', '🧒', '👧', '🙂', '🐶'];
+const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const MAX_REC_MS = 5000;
+
+const pad = n => String(n).padStart(2, '0');
+function when(at) {
+  const d = new Date(at);
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// 사진을 작게 줄여 JPEG로
+async function shrinkImage(file, max = 512) {
+  const img = await new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => { URL.revokeObjectURL(url); resolve(im); };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 읽을 수 없어요')); };
+    im.src = url;
+  });
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * scale);
+  c.height = Math.round(img.height * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+}
+
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac']) {
+    if (MediaRecorder.isTypeSupported?.(t)) return t;
+  }
+  return '';
+}
+
+export function installParent(app) {
+  const { root, getState, setState, go, actions, registerScreen } = app;
+  const openSections = new Set(['child']);
+  let flash = '';
+  let editingAlarmId = null;
+
+  // ---- 잠금 화면 ----
+  registerScreen('gate', () => {
+    const a = 6 + Math.floor(Math.random() * 4);
+    const b = 6 + Math.floor(Math.random() * 4);
+    const input = h('input', { type: 'number', inputmode: 'numeric', class: 'gate-input', 'aria-label': '답' });
+    const msg = h('p', { class: 'form-msg', role: 'alert' });
+    const check = () => {
+      if (Number(input.value) === a * b) go('parent');
+      else { msg.textContent = '틀렸어요. 다시 해 볼까요?'; setTimeout(() => go('gate'), 900); }
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+    root.replaceChildren(h('main', { class: 'gate' },
+      h('header', { class: 'top' },
+        h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
+        h('h1', {}, '엄마·아빠 확인')),
+      h('p', { class: 'gate-q' }, `${a} × ${b} = ?`),
+      input,
+      h('button', { class: 'btn primary wide', onclick: check }, '확인'),
+      msg));
+    input.focus();
+  });
+
+  // ---- 부모 메뉴 ----
+  function section(id, title, ...body) {
+    const d = h('details', { class: 'sec', open: openSections.has(id) }, h('summary', {}, title), ...body);
+    d.addEventListener('toggle', () => { d.open ? openSections.add(id) : openSections.delete(id); });
+    return d;
+  }
+  const update = patch => setState({ ...getState(), ...patch });
+
+  registerScreen('parent', () => {
+    const y = window.scrollY;
+    const s = getState();
+    root.replaceChildren(h('main', { class: 'parent' },
+      h('header', { class: 'top' },
+        h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
+        h('h1', {}, '⚙️ 부모 메뉴')),
+      childSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
+    window.scrollTo(0, y);
+  });
+
+  // 1) 아이와 선물
+  function childSection(s) {
+    const full = isBoardFull(s);
+    const photoMsg = h('span', { class: 'form-msg' });
+    const fileIn = h('input', { type: 'file', accept: 'image/*', class: 'hidden-file', onchange: async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const blob = await shrinkImage(f);
+        const id = 'photo-' + uid();
+        await putBlob(id, blob);
+        const old = getState().rewardPhotoId;
+        if (old) await deleteBlob(old);
+        update({ rewardPhotoId: id });
+      } catch (err) { photoMsg.textContent = err.message; }
+    } });
+    return section('child', '👦 아이와 선물',
+      h('label', { class: 'field' }, '아이 이름',
+        h('input', { type: 'text', value: s.childName, maxlength: 12, placeholder: '예: 하늘', onchange: e => update({ childName: e.target.value.trim() }) })),
+      h('label', { class: 'field' }, '목표 별 개수',
+        h('select', { onchange: e => update({ goal: Number(e.target.value) }) },
+          Array.from({ length: 26 }, (_, i) => i + 5).map(n => h('option', { value: n, selected: n === s.goal }, `${n}개`)))),
+      h('label', { class: 'field' }, '선물 (용돈이면 "1,000원"처럼)',
+        h('input', { type: 'text', value: s.rewardText, maxlength: 30, placeholder: '예: 공룡 장난감', onchange: e => update({ rewardText: e.target.value.trim() }) })),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => fileIn.click() }, s.rewardPhotoId ? '📷 선물 사진 바꾸기' : '📷 선물 사진 넣기'),
+        s.rewardPhotoId ? h('button', { class: 'btn', onclick: async () => {
+          await deleteBlob(s.rewardPhotoId); update({ rewardPhotoId: null });
+        } }, '사진 빼기') : null,
+        fileIn, photoMsg),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', disabled: !full, onclick: () => {
+          if (confirm('선물을 줬나요? 새 별판을 시작할게요.')) update(completeBoard(getState(), Date.now()));
+        } }, '🎁 선물 줬어요 → 새 별판'),
+        h('button', { class: 'btn', disabled: !s.stars.length, onclick: () => {
+          if (confirm('마지막 별 1개를 되돌릴까요? (실수로 눌렀을 때만 써 주세요)')) setState(undoLastStar(getState()));
+        } }, '↩️ 마지막 별 되돌리기')),
+      h('p', { class: 'hint' }, `지금 별 ${s.stars.length}개 / 목표 ${s.goal}개`));
+  }
+
+  // 2) 할 일 버튼
+  function emojiPicker(current, onPick) {
+    const dlg = h('div', { class: 'overlay picker', onclick: e => { if (e.target === dlg) dlg.remove(); } },
+      h('div', { class: 'picker-box' },
+        h('p', {}, '그림을 고르세요'),
+        h('div', { class: 'emoji-grid' }, EMOJIS.map(em => h('button', { class: 'emoji-btn' + (em === current ? ' on' : ''), onclick: () => { dlg.remove(); onPick(em); } }, em))),
+        h('label', { class: 'field' }, '직접 입력',
+          h('input', { type: 'text', maxlength: 4, placeholder: '😀', onchange: e => { if (e.target.value.trim()) { dlg.remove(); onPick(e.target.value.trim()); } } })),
+        h('button', { class: 'btn wide', onclick: () => dlg.remove() }, '닫기')));
+    document.body.append(dlg);
+  }
+
+  function tasksSection(s) {
+    const setTask = (id, patch) => update({ tasks: getState().tasks.map(t => (t.id === id ? { ...t, ...patch } : t)) });
+    const rows = s.tasks.map(t => h('div', { class: 'task-row' },
+      h('button', { class: 'emoji-btn', 'aria-label': `${t.name} 그림 바꾸기`, onclick: () => emojiPicker(t.emoji, em => setTask(t.id, { emoji: em })) }, t.emoji),
+      h('input', { type: 'text', value: t.name, maxlength: 14, 'aria-label': '할 일 이름', onchange: e => { if (e.target.value.trim()) setTask(t.id, { name: e.target.value.trim() }); } }),
+      h('button', { class: 'btn danger small', disabled: s.tasks.length <= 1, onclick: () => {
+        if (confirm(`'${t.name}' 버튼을 지울까요?`)) update({ tasks: getState().tasks.filter(x => x.id !== t.id) });
+      } }, '삭제')));
+    return section('tasks', '🧸 할 일 버튼', rows,
+      h('button', { class: 'btn wide', onclick: () => emojiPicker(null, em => {
+        const name = prompt('할 일 이름을 적어 주세요 (예: 방에서 혼자 자기)');
+        if (name && name.trim()) update({ tasks: [...getState().tasks, { id: 't-' + uid(), emoji: em, name: name.trim().slice(0, 14) }] });
+      }) }, '➕ 할 일 추가'));
+  }
+
+  // 3) 목소리
+  function voicesSection(s) {
+    const setVoice = (id, patch) => update({ voices: getState().voices.map(v => (v.id === id ? { ...v, ...patch } : v)) });
+    const rows = s.voices.map(v => h('div', { class: 'voice-row' + (v.enabled ? '' : ' off') },
+      h('span', { class: 'voice-face' }, v.face),
+      h('span', { class: 'voice-name' }, v.name,
+        h('small', {}, v.kind === 'character' ? ' 캐릭터' : (v.purpose === 'alert' ? ' 녹음·알림용' : ' 녹음·칭찬용'))),
+      h('button', { class: 'btn small', 'aria-label': `${v.name} 들어보기`, onclick: () => speak(v, v.kind === 'character' ? '잘했어요! 최고야!' : '') }, '▶'),
+      h('button', { class: 'btn small', onclick: () => setVoice(v.id, { enabled: !v.enabled }) }, v.enabled ? '켜짐' : '꺼짐'),
+      v.kind === 'recording' ? h('button', { class: 'btn danger small', onclick: async () => {
+        if (!confirm(`'${v.name}' 녹음을 지울까요?`)) return;
+        await deleteBlob(v.id);
+        update({ voices: getState().voices.filter(x => x.id !== v.id), alarms: getState().alarms.map(a => (a.voiceId === v.id ? { ...a, voiceId: null } : a)) });
+      } }, '삭제') : null));
+    return section('voices', '🎤 칭찬·알림 목소리',
+      app.env.ttsOk ? null : h('p', { class: 'hint' }, '이 기기에는 한국어 음성이 없어서 캐릭터 목소리는 나오지 않아요. 가족 목소리를 녹음해 주세요.'),
+      rows, recorder(),
+      h('label', { class: 'field' }, '칭찬 문장 (한 줄에 하나, {이름}은 아이 이름으로 바뀌어요)',
+        h('textarea', { rows: 6, onchange: e => {
+          const lines = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
+          if (lines.length) update({ phrases: lines });
+        } }, s.phrases.join('\n'))));
+  }
+
+  function recorder() {
+    const face = h('select', { 'aria-label': '얼굴' }, FACES.map(f => h('option', { value: f }, f)));
+    const name = h('input', { type: 'text', placeholder: '예: 엄마', maxlength: 10, 'aria-label': '이름' });
+    const purpose = h('select', { 'aria-label': '용도' },
+      h('option', { value: 'praise' }, '칭찬용 (예: 잘했어 ○○야!)'),
+      h('option', { value: 'alert' }, '알림용 (예: 옷 입을 시간이야!)'));
+    const status = h('p', { class: 'hint', role: 'status' });
+    const recBtn = h('button', { class: 'btn primary' }, '🔴 녹음 시작 (최대 5초)');
+    const saveBtn = h('button', { class: 'btn', disabled: true }, '저장');
+    const playBtn = h('button', { class: 'btn', disabled: true }, '▶ 들어보기');
+    let blob = null;
+
+    recBtn.onclick = async () => {
+      const mime = pickMime();
+      if (mime === null || !navigator.mediaDevices?.getUserMedia) { status.textContent = '이 기기에서는 녹음을 할 수 없어요.'; return; }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (err) {
+        status.textContent = err && err.name === 'NotFoundError' ? '마이크를 찾을 수 없어요.' : '마이크를 쓸 수 없어요. 마이크 허용을 눌러 주세요.';
+        return;
+      }
+      const chunks = [];
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
+        status.textContent = '녹음됐어요. 들어보고 저장하세요.';
+        recBtn.disabled = false; recBtn.textContent = '🔴 다시 녹음';
+        saveBtn.disabled = false; playBtn.disabled = false;
+      };
+      rec.start();
+      recBtn.disabled = true;
+      let left = MAX_REC_MS / 1000;
+      status.textContent = `녹음 중… ${left}`;
+      const iv = setInterval(() => { left -= 1; if (left > 0) status.textContent = `녹음 중… ${left}`; }, 1000);
+      setTimeout(() => { clearInterval(iv); if (rec.state === 'recording') rec.stop(); }, MAX_REC_MS);
+    };
+    playBtn.onclick = () => { if (blob) { const u = URL.createObjectURL(blob); const a = new Audio(u); a.onended = () => URL.revokeObjectURL(u); a.play(); } };
+    saveBtn.onclick = async () => {
+      if (!blob) return;
+      const id = 'rec-' + uid();
+      await putBlob(id, blob);
+      const v = { id, kind: 'recording', face: face.value, name: name.value.trim() || '가족', purpose: purpose.value, enabled: true };
+      update({ voices: [...getState().voices, v] });
+    };
+    return h('div', { class: 'recorder' },
+      h('p', { class: 'sub' }, '가족 목소리 녹음하기'),
+      h('div', { class: 'row' }, face, name), purpose,
+      h('div', { class: 'row' }, recBtn, playBtn, saveBtn), status);
+  }
+
+  // 4) 알람
+  function alarmsSection(s) {
+    const rows = s.alarms.map(a => {
+      const task = s.tasks.find(t => t.id === a.taskId);
+      const days = a.days.length === 7 ? '매일' : a.days.slice().sort().map(d => DAYS[d]).join('');
+      return h('div', { class: 'voice-row' + (a.enabled ? '' : ' off') },
+        h('span', { class: 'voice-face' }, task ? task.emoji : '⏰'),
+        h('span', { class: 'voice-name' }, `${a.time} ${days}`, h('small', {}, ` ${a.text || ''}${a.timerMinutes ? ` · 타이머 ${a.timerMinutes}분` : ''}`)),
+        h('button', { class: 'btn small', onclick: () => update({ alarms: getState().alarms.map(x => (x.id === a.id ? { ...x, enabled: !x.enabled } : x)) }) }, a.enabled ? '켜짐' : '꺼짐'),
+        h('button', { class: 'btn small', onclick: () => { editingAlarmId = a.id; go('parent'); } }, '수정'),
+        h('button', { class: 'btn danger small', onclick: () => {
+          if (!confirm('이 알람을 지울까요?')) return;
+          if (editingAlarmId === a.id) editingAlarmId = null;
+          update({ alarms: getState().alarms.filter(x => x.id !== a.id) });
+        } }, '삭제'));
+    });
+
+    const editing = s.alarms.find(a => a.id === editingAlarmId) || null;
+    const time = h('input', { type: 'time', value: editing ? editing.time : '08:20', 'aria-label': '시각' });
+    const chosenDays = new Set(editing ? editing.days : [1, 2, 3, 4, 5]);
+    const dayBtns = DAYS.map((d, i) => {
+      const b = h('button', { class: 'day' + (chosenDays.has(i) ? ' on' : ''), onclick: () => {
+        chosenDays.has(i) ? chosenDays.delete(i) : chosenDays.add(i);
+        b.classList.toggle('on');
+      } }, d);
+      return b;
+    });
+    const task = h('select', { 'aria-label': '할 일' }, s.tasks.map(t => h('option', { value: t.id, selected: editing?.taskId === t.id }, `${t.emoji} ${t.name}`)));
+    const text = h('input', { type: 'text', value: editing ? editing.text || '' : '', placeholder: '예: 어린이집 갈 준비하자!', maxlength: 30, 'aria-label': '알림 문구' });
+    const voice = h('select', { 'aria-label': '목소리' },
+      h('option', { value: '' }, '목소리: 자동 (알림용 녹음 또는 캐릭터)'),
+      s.voices.map(v => h('option', { value: v.id, selected: editing?.voiceId === v.id }, `${v.face} ${v.name}${v.kind === 'recording' ? ' (녹음)' : ''}`)));
+    const curMin = editing ? editing.timerMinutes : 10;
+    const minutes = h('select', { 'aria-label': '자동 타이머' }, [0, 5, 10, 15, 20].map(m => h('option', { value: m, selected: m === curMin }, m ? `울린 뒤 ${m}분 타이머` : '타이머 없음')));
+    const msg = h('p', { class: 'form-msg' });
+    const add = () => {
+      if (!time.value) { msg.textContent = '시각을 골라 주세요.'; return; }
+      if (!chosenDays.size) { msg.textContent = '요일을 하나 이상 골라 주세요.'; return; }
+      const alarm = { id: editing ? editing.id : 'al-' + uid(), time: time.value, days: [...chosenDays].sort(), taskId: task.value,
+        voiceId: voice.value || null, text: text.value.trim(), timerMinutes: Number(minutes.value), enabled: editing ? editing.enabled : true };
+      const list = getState().alarms;
+      editingAlarmId = null;
+      update({ alarms: editing ? list.map(x => (x.id === alarm.id ? alarm : x)) : [...list, alarm] });
+    };
+    return section('alarms', '⏰ 매일 알람',
+      h('p', { class: 'notice' }, '⚠️ 알람은 이 앱이 화면에 켜져 있을 때만 울려요. 앱을 닫았거나 화면이 꺼져 있으면 울리지 않으니, 꼭 필요한 시각은 폰 기본 알람도 함께 맞춰 주세요. 아침에는 ⏰ → "준비 모드"로 화면을 켜 두면 좋아요.'),
+      rows,
+      h('div', { class: 'recorder' },
+        h('p', { class: 'sub' }, editing ? '알람 수정' : '새 알람'),
+        h('div', { class: 'row' }, time), h('div', { class: 'days' }, dayBtns), task, text, voice, minutes,
+        h('button', { class: 'btn primary wide', onclick: add }, editing ? '💾 알람 저장' : '➕ 알람 추가'),
+        editing ? h('button', { class: 'btn wide', onclick: () => { editingAlarmId = null; go('parent'); } }, '수정 취소') : null,
+        msg));
+  }
+
+  // 5) 설정
+  function settingsSection(s) {
+    const toggle = (key, label) => h('label', { class: 'switch' },
+      h('input', { type: 'checkbox', checked: s.settings[key], onchange: e => update({ settings: { ...getState().settings, [key]: e.target.checked } }) }), label);
+    return section('settings', '🔊 소리와 보너스',
+      toggle('sound', '소리·목소리 켜기'),
+      toggle('bonus', '준비 타이머 시간 안에 해내면 보너스 ⚡별 1개 더'));
+  }
+
+  // 6) 기록
+  function historySection(s) {
+    const name = id => { const t = s.tasks.find(x => x.id === id); return t ? `${t.emoji} ${t.name}` : '(지운 할 일)'; };
+    const recent = s.log.slice(-30).reverse();
+    return section('history', '📒 기록',
+      h('p', { class: 'sub' }, '최근에 해낸 일'),
+      recent.length ? h('ul', { class: 'log' }, recent.map(l => h('li', {}, `${when(l.at)}  ${name(l.taskId)}${l.inTime === true ? ' ⏰시간 안에' : ''}${l.bonus ? ' ⚡' : ''}`))) : h('p', { class: 'hint' }, '아직 기록이 없어요.'),
+      h('p', { class: 'sub' }, '지난 별판'),
+      s.boards.length ? h('ul', { class: 'log' }, s.boards.slice().reverse().map(b => h('li', {}, `${when(b.completedAt)}  별 ${b.goal}개 → ${b.rewardText || '선물'}`))) : h('p', { class: 'hint' }, '아직 완성한 별판이 없어요.'));
+  }
+
+  // 7) 백업
+  function backupSection() {
+    const msg = h('p', { class: 'form-msg', role: 'status' }, flash);
+    flash = '';
+    const fileIn = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden-file', onchange: async e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      let data;
+      try { data = parseBackup(await f.text()); } catch (err) { msg.textContent = err.message; return; }
+      if (!confirm('지금 기록을 백업 파일 내용으로 바꿀까요? 지금 기록은 사라져요.')) return;
+      for (const [id, blob] of Object.entries(data.blobs)) await putBlob(id, blob);
+      const mem = { v: JSON.stringify(data.state), getItem() { return this.v; }, setItem() {} };
+      const restored = loadState(mem);
+      saveState(restored);
+      flash = '백업을 불러왔어요.';
+      openSections.add('backup');
+      setState(restored);
+    } });
+    const save = async () => {
+      const s = getState();
+      const ids = (await listBlobIds()).filter(id => !id.startsWith('test-'));
+      const blobs = {};
+      for (const id of ids) { const b = await getBlob(id); if (b) blobs[id] = b; }
+      const text = await exportBackup(s, blobs);
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const a = h('a', { href: url, download: `칭찬별판-백업-${todayKey()}.json` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      msg.textContent = '백업 파일을 저장했어요. 카카오톡 나에게 보내기 등으로 안전한 곳에 두세요.';
+    };
+    return section('backup', '💾 백업',
+      h('p', { class: 'hint' }, '폰을 바꾸거나 기록이 지워질 때를 대비해 가끔 저장해 두세요. 녹음과 사진도 함께 저장돼요.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: save }, '백업 파일 저장'),
+        h('button', { class: 'btn', onclick: () => fileIn.click() }, '백업 불러오기'), fileIn),
+      msg);
+  }
+}

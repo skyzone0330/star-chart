@@ -1,0 +1,17 @@
+{
+  "name": "칭찬 별판",
+  "short_name": "칭찬 별판",
+  "description": "아이가 스스로 해낸 일을 칭찬하고 별을 모으는 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FFF6D8",
+  "theme_color": "#FFB300",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
