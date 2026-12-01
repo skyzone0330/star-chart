@@ -1,6 +1,7 @@
 // 아이 화면, 축하 장면, 선물 화면
 import { h } from './dom.js';
-import { isBoardFull, remaining } from './board.js';
+import { isBoardFull, remaining, boardColumns } from './board.js';
+import { starSvg } from './star-svg.js';
 
 export const TILE_COLORS = ['#FFD6E0', '#C9F2D4', '#CDE7FF', '#FFE7B3', '#E6D9FF', '#FFDCC7', '#D2F4F1'];
 
@@ -9,9 +10,9 @@ function boardView(state) {
   for (let i = 0; i < state.goal; i++) {
     const s = state.stars[i];
     cells.push(h('span', { class: 'cell' + (s ? (s.bonus ? ' filled bonus' : ' filled') : ''), 'aria-hidden': 'true' },
-      s ? (s.bonus ? '⚡' : '⭐') : '☆'));
+      starSvg(s ? (s.bonus ? 'bonus' : 'filled') : 'empty', { size: 40 })));
   }
-  return h('div', { class: 'board', 'aria-label': `별 ${Math.min(state.stars.length, state.goal)}개 / ${state.goal}개` }, cells);
+  return h('div', { class: 'board', style: `--cols:${boardColumns(state.goal, 6)};--cols-wide:${boardColumns(state.goal, 10)}`, 'aria-label': `별 ${Math.min(state.stars.length, state.goal)}개 / ${state.goal}개` }, cells);
 }
 
 function rewardView(state, photoUrl) {
@@ -19,7 +20,7 @@ function rewardView(state, photoUrl) {
   return h('div', { class: 'reward' },
     photoUrl ? h('img', { class: 'reward-photo', src: photoUrl, alt: '선물' }) : h('span', { class: 'reward-icon' }, '🎁'),
     h('div', { class: 'reward-text' },
-      h('div', { class: 'reward-stars', 'aria-hidden': 'true' }, '☆'.repeat(Math.min(left, 10)) + (left > 10 ? '…' : '')),
+      h('div', { class: 'reward-stars', 'aria-hidden': 'true' }, Array.from({ length: Math.min(left, 10) }, () => starSvg('empty', { size: 20 })), left > 10 ? '…' : null),
       h('div', {}, left > 0 ? `${left}개 남았어!` : '다 모았어!'),
       state.rewardText ? h('div', { class: 'reward-name' }, state.rewardText) : null));
 }
@@ -34,7 +35,7 @@ export function renderKid(root, state, { actions, photoUrl }) {
   if (isBoardFull(state)) {
     root.replaceChildren(h('main', { class: 'kid' }, header, boardView(state),
       h('section', { class: 'gift-day' },
-        h('div', { class: 'gift-burst' }, '🎉'),
+        h('div', { class: 'gift-burst' }, starSvg('filled', { size: 56, sparkle: true }), starSvg('bonus', { size: 44 }), starSvg('filled', { size: 56, sparkle: true })),
         h('h2', {}, '선물 받는 날!'),
         photoUrl ? h('img', { class: 'gift-photo', src: photoUrl, alt: '선물' }) : h('div', { class: 'gift-icon' }, '🎁'),
         state.rewardText ? h('p', { class: 'gift-name' }, state.rewardText) : null,
@@ -52,14 +53,15 @@ export function renderKid(root, state, { actions, photoUrl }) {
 }
 
 export function showCelebration({ face, text, bonus }) {
+  const clouds = [h('i', { class: 'cloud c1' }), h('i', { class: 'cloud c2' })];
   const confetti = Array.from({ length: 24 }, (_, i) => h('i', {
     class: 'confetti',
     style: `left:${(i * 37) % 100}%;animation-delay:${(i % 6) * 0.08}s;background:${TILE_COLORS[i % TILE_COLORS.length]}`,
   }));
   const el = h('div', { class: 'overlay celebrate', role: 'status', 'aria-live': 'polite' },
-    confetti,
-    h('div', { class: 'big-star' }, '⭐'),
-    bonus ? h('div', { class: 'bonus-star' }, '⚡ 보너스 별!') : null,
+    clouds, confetti,
+    h('div', { class: 'big-star' }, starSvg('filled', { size: 200, sparkle: true })),
+    bonus ? h('div', { class: 'bonus-star' }, starSvg('bonus', { size: 34 }), ' 보너스 별!') : null,
     h('div', { class: 'speaker' }, h('span', { class: 'face' }, face), h('span', { class: 'bubble' }, text)));
   document.body.append(el);
   return el;

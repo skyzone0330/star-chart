@@ -30,3 +30,12 @@ export function completeBoard(state, at = Date.now()) {
     boards: [...state.boards, { completedAt: at, goal: state.goal, rewardText: state.rewardText }],
   };
 }
+
+// 별판 한 줄에 놓을 별 개수: 줄마다 같은 개수가 되도록 (가능하면)
+export function boardColumns(goal, maxCols) {
+  const minRows = Math.ceil(goal / maxCols);
+  for (let rows = minRows; rows <= minRows + 2; rows++) {
+    if (goal % rows === 0 && goal / rows <= maxCols) return goal / rows;
+  }
+  return Math.ceil(goal / minRows);
+}

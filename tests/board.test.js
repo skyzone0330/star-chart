@@ -57,3 +57,11 @@ test('remaining never negative', () => {
   assertEqual(remaining(s), 0);
   assertEqual(remaining(base()), 10);
 });
+
+test('boardColumns balances rows (phone max 6 per row)', async () => {
+  const { boardColumns } = await import('../js/board.js');
+  const cols = g => boardColumns(g, 6);
+  assertEqual([5, 6, 8, 10, 12, 14, 16, 18, 20, 30].map(cols), [5, 6, 4, 5, 6, 5, 4, 6, 5, 6]);
+  assertEqual(boardColumns(10, 10), 10);
+  assertEqual(boardColumns(20, 10), 10);
+});

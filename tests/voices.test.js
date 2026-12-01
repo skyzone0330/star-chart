@@ -34,3 +34,16 @@ test('fillPhrase replaces {이름}', () => {
 test('pickPhrase picks from list', () => {
   assertEqual(pickPhrase(['a', 'b'], () => 0.99), 'b');
 });
+
+test('utteranceSettings uses Korean lang even when no Korean voice was listed', async () => {
+  const { utteranceSettings } = await import('../js/voices.js');
+  const s = utteranceSettings('bear', null);
+  assertEqual(s, { lang: 'ko-KR', voice: null, pitch: 0.5, rate: 0.85 });
+  const ko = { lang: 'ko_KR', name: 'Samsung' };
+  assertEqual(utteranceSettings('chick', ko).voice, ko);
+  assertEqual(utteranceSettings('unknown', null).pitch, 1.9);
+});
+test('pickVoice keeps characters when speech exists even if no Korean voice listed yet', () => {
+  const v = [{ id: 'c1', kind: 'character', preset: 'chick', purpose: 'praise', enabled: true }];
+  assertEqual(pickVoice(v, 'praise', { hasKoreanTTS: true }, () => 0).id, 'c1');
+});

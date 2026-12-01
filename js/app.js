@@ -17,12 +17,14 @@ if (isStaleTimer(state.activeTimer, Date.now())) state = { ...state, activeTimer
 let screen = 'kid';
 let busy = false;
 let lastVoiceId = null;
-let ttsOk = false;
+// 말하기 기능이 있으면 캐릭터 목소리를 씀 (한국어 음성 목록이 늦게 와도)
+const canSpeak = 'speechSynthesis' in window;
+let koFound = false;
 let photo = { id: null, url: null };
 
 export const getState = () => state;
 export function setState(next) { state = next; saveState(state); render(); }
-export const env = { get ttsOk() { return ttsOk; }, get screen() { return screen; } };
+export const env = { get ttsOk() { return canSpeak; }, get koFound() { return koFound; }, get screen() { return screen; } };
 
 async function refreshPhoto() {
   if (photo.id === state.rewardPhotoId) return;
@@ -37,7 +39,7 @@ export const photoUrl = () => photo.url;
 
 // 축하 장면 + 칭찬 목소리 (약 3초)
 export async function praise({ extra = '', bonus = false } = {}) {
-  const voice = pickVoice(state.voices, 'praise', { hasKoreanTTS: ttsOk }, Math.random, lastVoiceId);
+  const voice = pickVoice(state.voices, 'praise', { hasKoreanTTS: canSpeak }, Math.random, lastVoiceId);
   lastVoiceId = voice?.id ?? null;
   const text = (extra ? extra + ' ' : '') + fillPhrase(pickPhrase(state.phrases), state.childName);
   const soundOn = state.settings.sound;
@@ -76,8 +78,8 @@ export function render() {
   (screens[screen] || screens.kid)();
 }
 
-hasKoreanTTS().then(v => { ttsOk = v; });
-onKoreanTTSReady(() => { ttsOk = true; });
+hasKoreanTTS().then(v => { koFound = koFound || v; });
+onKoreanTTSReady(() => { koFound = true; });
 
 // 휴대폰은 첫 터치 때 소리를 깨워 둬야 나중에(알람·타이머) 소리가 남
 document.addEventListener('pointerdown', () => { sound.unlock(); primeSpeech(); }, { capture: true });
@@ -91,7 +93,7 @@ try {
   render();
   alert('저장된 기록을 읽지 못해 처음 상태로 시작해요. 부모 메뉴의 백업 불러오기로 되살릴 수 있어요.');
 }
-const app = { root, getState, setState, go, actions, registerScreen, env };
+const app = { root, getState, setState, go, actions, registerScreen, env, praise };
 installParent(app);
 installTimer(app);
 

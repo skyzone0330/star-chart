@@ -2,7 +2,8 @@
 import { h } from './dom.js';
 import { uid, loadState, saveState } from './state.js';
 import { undoLastStar, completeBoard, isBoardFull } from './board.js';
-import { CHARACTER_PRESETS, speak } from './voices.js';
+import { CHARACTER_PRESETS, speak, fillPhrase } from './voices.js';
+import * as sound from './sound.js';
 import { putBlob, getBlob, deleteBlob, listBlobIds } from './media-db.js';
 import { exportBackup, parseBackup } from './backup.js';
 import { todayKey } from './alarms.js';
@@ -88,7 +89,7 @@ export function installParent(app) {
       h('header', { class: 'top' },
         h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
         h('h1', {}, '⚙️ 부모 메뉴')),
-      childSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
+      childSection(s), soundPreviewSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
     window.scrollTo(0, y);
   });
 
@@ -130,6 +131,29 @@ export function installParent(app) {
           if (confirm('마지막 별 1개를 되돌릴까요? (실수로 눌렀을 때만 써 주세요)')) setState(undoLastStar(getState()));
         } }, '↩️ 마지막 별 되돌리기')),
       h('p', { class: 'hint' }, `지금 별 ${s.stars.length}개 / 목표 ${s.goal}개`));
+  }
+
+  // 소리 미리 듣기
+  function soundPreviewSection(s) {
+    const btn = (label, fn) => h('button', { class: 'btn small', onclick: () => { sound.unlock(); fn(); } }, label);
+    const say = (preset, text) => speak({ kind: 'character', preset }, text);
+    const praise = fillPhrase('잘했어 {이름}야!', s.childName);
+    return section('preview', '🔊 소리 미리 듣기',
+      h('p', { class: 'hint' }, '폰 미디어 볼륨을 올리고 눌러 보세요. 캐릭터 목소리는 폰에 들어 있는 음성으로 나와요.'),
+      h('p', { class: 'sub' }, '효과음'),
+      h('div', { class: 'row' },
+        btn('✨ 별 받을 때', () => sound.chime()),
+        btn('🎉 별판 다 찼을 때', () => sound.fanfare()),
+        btn('🔔 타이머·알람', () => sound.softBell())),
+      h('p', { class: 'sub' }, '캐릭터 칭찬 목소리'),
+      h('div', { class: 'row' }, Object.entries(CHARACTER_PRESETS).map(([preset, p]) =>
+        btn(`${p.face} ${p.name}`, () => say(preset, praise)))),
+      h('p', { class: 'sub' }, '타이머 말소리'),
+      h('div', { class: 'row' },
+        btn('⏰ 1분 남았어!', () => { sound.softBell(); setTimeout(() => say('bear', '1분 남았어!'), 600); }),
+        btn('⏰ 시간 다 됐어요!', () => { sound.softBell(); setTimeout(() => say('bear', '시간 다 됐어요!'), 600); })),
+      h('p', { class: 'sub' }, '축하 장면 전체'),
+      h('div', { class: 'row' }, btn('⭐ 별 받기 해 보기 (별은 안 늘어요)', () => app.praise())));
   }
 
   // 2) 할 일 버튼
@@ -174,7 +198,8 @@ export function installParent(app) {
         update({ voices: getState().voices.filter(x => x.id !== v.id), alarms: getState().alarms.map(a => (a.voiceId === v.id ? { ...a, voiceId: null } : a)) });
       } }, '삭제') : null));
     return section('voices', '🎤 칭찬·알림 목소리',
-      app.env.ttsOk ? null : h('p', { class: 'hint' }, '이 기기에는 한국어 음성이 없어서 캐릭터 목소리는 나오지 않아요. 가족 목소리를 녹음해 주세요.'),
+      !app.env.ttsOk ? h('p', { class: 'hint' }, '이 기기는 말하기 기능이 없어서 캐릭터 목소리가 나오지 않아요. 가족 목소리를 녹음해 주세요.')
+        : app.env.koFound ? null : h('p', { class: 'hint' }, '캐릭터 목소리가 안 들리면: 폰 설정 → "텍스트 음성 변환(TTS)"에서 한국어 음성을 설치하거나, 가족 목소리를 녹음해 주세요. 무음 모드와 미디어 볼륨도 확인해 주세요.'),
       rows, recorder(),
       h('label', { class: 'field' }, '칭찬 문장 (한 줄에 하나, {이름}은 아이 이름으로 바뀌어요)',
         h('textarea', { rows: 6, onchange: e => {

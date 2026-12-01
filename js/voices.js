@@ -19,6 +19,11 @@ export function fillPhrase(text, name) {
   return text.replaceAll('{이름}', name || '우리 아기');
 }
 
+export function utteranceSettings(preset, koVoice) {
+  const p = CHARACTER_PRESETS[preset] || CHARACTER_PRESETS.chick;
+  return { lang: 'ko-KR', voice: koVoice || null, pitch: p.pitch, rate: p.rate };
+}
+
 export function pickPhrase(phrases, rng = Math.random) {
   return phrases[Math.floor(rng() * phrases.length)] || '잘했어요!';
 }
@@ -98,12 +103,13 @@ export async function speak(voice, text) {
     if (blob) await playBlob(blob);
     return;
   }
-  const ko = await findKoVoice();
-  if (!ko) return;
-  const p = CHARACTER_PRESETS[voice.preset] || CHARACTER_PRESETS.chick;
-  speechSynthesis.cancel();
+  if (!('speechSynthesis' in window)) return;
+  // 안드로이드는 음성 목록을 늦게 주거나 비워 둘 때가 많음 → 못 찾아도 'ko-KR'로 말하게 함
+  const ko = pickKo() || await Promise.race([findKoVoice(), new Promise(r => setTimeout(() => r(null), 300))]);
+  const set = utteranceSettings(voice.preset, ko);
+  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = ko.lang; u.voice = ko; u.pitch = p.pitch; u.rate = p.rate;
+  u.lang = set.lang; if (set.voice) u.voice = set.voice; u.pitch = set.pitch; u.rate = set.rate;
   const ended = new Promise(r => { u.onend = r; u.onerror = r; });
   speechSynthesis.speak(u);
   await withTimeout(ended, 4500);

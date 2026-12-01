@@ -1,11 +1,11 @@
 // 서비스 워커: 앱 파일을 폰에 저장해 두고 인터넷 없이도 열리게 함
 // ⚠️ 앱 파일을 바꿔서 올릴 때마다 VERSION 숫자를 꼭 올린다.
 //    (버전 단위로 한꺼번에 받아서, 옛 파일과 새 파일이 섞이지 않게 함)
-const VERSION = 'star-chart-v3';
+const VERSION = 'star-chart-v6';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/app.js', './js/state.js', './js/board.js', './js/timer.js', './js/alarms.js', './js/voices.js',
-  './js/media-db.js', './js/backup.js', './js/sound.js', './js/dom.js', './js/celebrate.js',
+  './js/media-db.js', './js/backup.js', './js/sound.js', './js/dom.js', './js/celebrate.js', './js/star-svg.js',
   './js/ui-kid.js', './js/ui-timer.js', './js/ui-parent.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
