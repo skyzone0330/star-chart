@@ -1,10 +1,10 @@
 // 부모 잠금(곱셈 문제)과 부모 메뉴
 import { h, showPhoto } from './dom.js';
 import { uid, loadState, saveState } from './state.js';
-import { undoLastStar, completeBoard, isBoardFull, weeklyCounts } from './board.js';
+import { completeBoard, isBoardFull, weeklyCounts, setStarCount } from './board.js';
 import { speak } from './voices.js';
 import { putBlob, getBlob, deleteBlob, listBlobIds } from './media-db.js';
-import { exportBackup, parseBackup } from './backup.js';
+import { exportBackup, parseBackup, needsBackup } from './backup.js';
 import { todayKey } from './alarms.js';
 
 const EMOJIS = ['🪥', '🍚', '🧸', '👕', '👟', '🛏️', '⭐', '🛁', '📚', '🎒', '🧦', '🧤', '🙏', '🚽', '🧼', '💧',
@@ -88,7 +88,7 @@ export function installParent(app) {
       h('header', { class: 'top' },
         h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
         h('h1', {}, '⚙️ 부모 메뉴')),
-      childSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
+      backupReminder(s), childSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
     window.scrollTo(0, y);
   });
 
@@ -139,11 +139,25 @@ export function installParent(app) {
           if (nextGift && cur.rewardPhotoId && cur.rewardPhotoId !== next.rewardPhotoId) await deleteBlob(cur.rewardPhotoId);
           update(next);
         } }, '🎁 선물 줬어요 → 새 별판'),
-        h('button', { class: 'btn', disabled: !s.stars.length, onclick: () => {
-          if (confirm('마지막 별 1개를 되돌릴까요? (실수로 눌렀을 때만 써 주세요)')) setState(undoLastStar(getState()));
-        } }, '↩️ 마지막 별 되돌리기')),
-      h('p', { class: 'hint' }, `지금 별 ${s.stars.length}개 / 목표 ${s.goal}개`),
+      ),
+      starCountEditor(s),
       giftQueue(s));
+  }
+
+  // 별 개수 직접 고치기: 잘못 눌렀을 때 빼거나, 처음부터 다시 할 때 0개로
+  function starCountEditor(s) {
+    const n = s.stars.length;
+    const setN = v => setState(setStarCount(getState(), v));
+    return h('div', { class: 'recorder' },
+      h('p', { class: 'sub' }, '⭐ 지금 별 개수 고치기'),
+      h('div', { class: 'stepper' },
+        h('button', { class: 'step-btn', 'aria-label': '별 1개 빼기', disabled: n <= 0, onclick: () => setN(n - 1) }, '−'),
+        h('span', { class: 'step-num', 'aria-live': 'polite' }, `${n}개`, h('small', {}, ` / 목표 ${s.goal}개`)),
+        h('button', { class: 'step-btn', 'aria-label': '별 1개 더하기', disabled: n >= s.goal, onclick: () => setN(n + 1) }, '+')),
+      h('p', { class: 'hint' }, '잘못 눌렀을 때 −로 빼요. 뺀 별은 기록에서도 지워져요. +로 더한 별은 "엄마·아빠가 준 별"로 들어가요.'),
+      h('button', { class: 'btn danger', disabled: n === 0, onclick: () => {
+        if (confirm(`지금 별 ${n}개를 모두 지우고 0개부터 다시 시작할까요? 선물과 지난 별판 기록은 그대로예요.`)) setN(0);
+      } }, '🔄 별 0개로 초기화'));
   }
 
   // 다음 선물 목록: 별판을 다 채워 선물을 주면 다음 선물로 자동으로 넘어감
@@ -383,6 +397,33 @@ export function installParent(app) {
       s.boards.length ? h('ul', { class: 'log' }, s.boards.slice().reverse().map(b => h('li', {}, `${when(b.completedAt)}  별 ${b.goal}개 → ${b.rewardText || '선물'}`))) : h('p', { class: 'hint' }, '아직 완성한 별판이 없어요.'));
   }
 
+  // 백업 파일 저장 (저장 시각을 기억해 두고 알림을 끔)
+  const SAVED_MSG = '백업 파일을 저장했어요. 카카오톡 나에게 보내기 등으로 안전한 곳에 두세요.';
+  async function saveBackupFile() {
+    const now = Date.now();
+    const s = { ...getState(), lastBackupAt: now };
+    const ids = (await listBlobIds()).filter(id => !id.startsWith('test-'));
+    const blobs = {};
+    for (const id of ids) { const b = await getBlob(id); if (b) blobs[id] = b; }
+    const text = await exportBackup(s, blobs);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = h('a', { href: url, download: `칭찬별-백업-${todayKey()}.json` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    flash = SAVED_MSG;
+    openSections.add('backup');
+    update({ lastBackupAt: now });
+  }
+
+  // 백업 알림 (2주마다)
+  function backupReminder(s) {
+    if (!needsBackup(s)) return null;
+    const days = typeof s.lastBackupAt === 'number' ? Math.floor((Date.now() - s.lastBackupAt) / 86400000) : null;
+    return h('div', { class: 'notice backup-nag', role: 'status' },
+      h('p', {}, days === null ? '💾 아직 백업한 적이 없어요. 기록이 사라지지 않게 한 번 저장해 두세요.' : `💾 백업한 지 ${days}일이 지났어요. 새로 저장해 두세요.`),
+      h('button', { class: 'btn primary', onclick: saveBackupFile }, '지금 백업하기'));
+  }
+
   // 7) 백업
   function backupSection() {
     const msg = h('p', { class: 'form-msg', role: 'status' }, flash);
@@ -402,18 +443,7 @@ export function installParent(app) {
       openSections.add('backup');
       setState(restored);
     } });
-    const save = async () => {
-      const s = getState();
-      const ids = (await listBlobIds()).filter(id => !id.startsWith('test-'));
-      const blobs = {};
-      for (const id of ids) { const b = await getBlob(id); if (b) blobs[id] = b; }
-      const text = await exportBackup(s, blobs);
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-      const a = h('a', { href: url, download: `칭찬별-백업-${todayKey()}.json` });
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      msg.textContent = '백업 파일을 저장했어요. 카카오톡 나에게 보내기 등으로 안전한 곳에 두세요.';
-    };
+    const save = () => saveBackupFile();
     return section('backup', '💾 백업',
       h('p', { class: 'hint' }, '폰을 바꾸거나 기록이 지워질 때를 대비해 가끔 저장해 두세요. 녹음과 사진도 함께 저장돼요.'),
       h('div', { class: 'row' },

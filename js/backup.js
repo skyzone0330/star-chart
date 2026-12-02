@@ -36,3 +36,12 @@ export function parseBackup(text) {
   // 복원할 때 돌던 타이머·오늘 울린 알람 기록은 버림
   return { state: { ...st, activeTimer: null, alarmFired: {} }, blobs };
 }
+
+// 백업 알림: 마지막 백업(없으면 첫 기록)부터 14일이 지났으면 true
+const BACKUP_EVERY = 14 * 86400000;
+export function needsBackup(state, now = Date.now()) {
+  const first = state.log.length ? Math.min(...state.log.map(l => l.at)) : null;
+  const since = typeof state.lastBackupAt === 'number' ? state.lastBackupAt : first;
+  if (since === null) return false;
+  return now - since >= BACKUP_EVERY;
+}

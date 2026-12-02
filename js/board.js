@@ -38,6 +38,14 @@ export function canEarn(state, taskId, now = Date.now()) {
   return limit === null || countToday(state.log, taskId, now) < limit;
 }
 
+// 같은 할 일을 방금(기본 10초 안에) 눌렀으면 true — 연속으로 눌려 별이 여러 개 생기는 것 막기
+export function justPressed(log, taskId, now = Date.now(), ms = 10000) {
+  for (let i = log.length - 1; i >= 0; i--) {
+    if (log[i].taskId === taskId) return now - log[i].at < ms && now >= log[i].at;
+  }
+  return false;
+}
+
 // 오늘을 포함한 최근 7일 해낸 일 개수
 export function weeklyCounts(log, now = Date.now()) {
   const days = [];
@@ -86,4 +94,16 @@ export function boardColumns(goal, maxCols) {
 export function rewardProgress(state, incoming = 0) {
   const collected = Math.min(state.goal, Math.max(0, state.stars.length - incoming));
   return { collected, left: state.goal - collected, pct: Math.round((collected / state.goal) * 100) };
+}
+
+// 부모가 별 개수를 직접 고칠 때: 줄이면 마지막 별부터 되돌리고(기록도 정리), 늘리면 '부모가 준 별'을 더함
+export function setStarCount(state, n, at = Date.now()) {
+  const target = Math.max(0, Math.min(Math.round(n), Math.max(state.goal, state.stars.length)));
+  let next = state;
+  while (next.stars.length > target) next = undoLastStar(next);
+  if (next.stars.length < target) {
+    const add = Array.from({ length: target - next.stars.length }, () => ({ id: uid(), taskId: 'parent', at, bonus: false }));
+    next = { ...next, stars: [...next.stars, ...add] };
+  }
+  return next;
 }

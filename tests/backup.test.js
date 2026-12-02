@@ -1,6 +1,6 @@
 import { test, assert, assertEqual } from './harness.js';
 import { createDefaultState } from '../js/state.js';
-import { exportBackup, parseBackup } from '../js/backup.js';
+import { exportBackup, parseBackup, needsBackup } from '../js/backup.js';
 
 test('backup round-trip keeps state and blob bytes', async () => {
   const s = createDefaultState(); s.childName = '바다';
@@ -33,4 +33,19 @@ test('parseBackup clears running timer and fired alarms', async () => {
   const back = await parseBackup(await exportBackup(s, {}));
   assertEqual(back.state.activeTimer, null);
   assertEqual(back.state.alarmFired, {});
+});
+
+const DAY = 86400000;
+test('needsBackup: nothing to lose yet -> false', () => {
+  assertEqual(needsBackup(createDefaultState(), 100 * DAY), false);
+});
+test('needsBackup: 14 days since first record without backup -> true', () => {
+  const s = createDefaultState(); s.log = [{ taskId: 't-teeth', at: DAY }];
+  assertEqual(needsBackup(s, 14 * DAY), false);
+  assertEqual(needsBackup(s, 15 * DAY), true);
+});
+test('needsBackup: counts from last backup', () => {
+  const s = createDefaultState(); s.log = [{ taskId: 't-teeth', at: DAY }]; s.lastBackupAt = 20 * DAY;
+  assertEqual(needsBackup(s, 30 * DAY), false);
+  assertEqual(needsBackup(s, 34 * DAY + 1), true);
 });

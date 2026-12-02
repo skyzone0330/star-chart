@@ -224,6 +224,13 @@ button { cursor: pointer; border: 0; -webkit-user-select: none; user-select: non
 @keyframes hop { to { transform: translate(-50%, -72%); } }
 @keyframes shake { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
 
+/* 별 개수 고치기 */
+.stepper { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 4px 0; }
+.step-btn { width: 56px; height: 56px; border-radius: 50%; background: #fff; font-size: 2rem; font-weight: 900; color: #2E5A88; box-shadow: 0 3px 0 var(--line); }
+.step-btn:disabled { opacity: .35; }
+.step-num { font-size: 1.8rem; font-weight: 900; color: #2E5A88; min-width: 120px; text-align: center; font-variant-numeric: tabular-nums; }
+.step-num small { font-size: .9rem; color: var(--muted); font-weight: 700; }
+
 @keyframes land { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
 @keyframes pop { from { transform: scale(.4); } to { transform: scale(1); } }
 @keyframes starIn { from { transform: scale(0) rotate(-180deg); } to { transform: scale(1) rotate(0); } }
@@ -265,3 +272,5 @@ button { cursor: pointer; border: 0; -webkit-user-select: none; user-select: non
 }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.backup-nag { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.backup-nag p { margin: 0; }

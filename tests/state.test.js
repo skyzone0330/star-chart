@@ -90,3 +90,9 @@ test('starEffect accepts only fly or instant', () => {
   const bad = loadState(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ settings: { starEffect: 'zoom' } }) }));
   assertEqual(bad.settings.starEffect, 'fly');
 });
+
+test('lastBackupAt defaults to null and loads only numbers', () => {
+  assertEqual(createDefaultState().lastBackupAt, null);
+  assertEqual(loadState(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ lastBackupAt: 123 }) })).lastBackupAt, 123);
+  assertEqual(loadState(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ lastBackupAt: 'x' }) })).lastBackupAt, null);
+});

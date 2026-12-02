@@ -1,6 +1,6 @@
 import { test, assert, assertEqual } from './harness.js';
 import { createDefaultState } from '../js/state.js';
-import { addStar, undoLastStar, isBoardFull, completeBoard, remaining, countToday, canEarn, weeklyCounts, rewardProgress } from '../js/board.js';
+import { addStar, undoLastStar, isBoardFull, completeBoard, remaining, countToday, canEarn, weeklyCounts, rewardProgress, setStarCount, justPressed } from '../js/board.js';
 
 const base = () => createDefaultState();
 
@@ -121,4 +121,30 @@ test('rewardProgress gives collected, left and percent (excluding incoming stars
   assertEqual(rewardProgress(s, 1), { collected: 6, left: 4, pct: 60 });
   s.goal = 5;
   assertEqual(rewardProgress(s), { collected: 5, left: 0, pct: 100 });
+});
+
+test('setStarCount lowers by undoing stars and their log entries', () => {
+  let s = base();
+  for (let i = 0; i < 5; i++) s = addStar(s, { taskId: 'a', at: i });
+  s = setStarCount(s, 2);
+  assertEqual(s.stars.length, 2);
+  assertEqual(s.log.length, 2);
+  assertEqual(setStarCount(s, 0).stars, []);
+});
+test('setStarCount raises with parent stars without log entries, capped at goal', () => {
+  let s = base(); s.goal = 5;
+  s = setStarCount(s, 3);
+  assertEqual(s.stars.map(x => x.taskId), ['parent', 'parent', 'parent']);
+  assertEqual(s.log, []);
+  assertEqual(setStarCount(s, 99).stars.length, 5);
+  assertEqual(setStarCount(s, -4).stars.length, 0);
+});
+
+test('justPressed blocks the same task within 10 seconds only', () => {
+  const log = [{ taskId: 't-teeth', at: 100000 }, { taskId: 't-meal', at: 50000 }];
+  assertEqual(justPressed(log, 't-teeth', 105000), true);
+  assertEqual(justPressed(log, 't-teeth', 110001), false);
+  assertEqual(justPressed(log, 't-meal', 55000), true);
+  assertEqual(justPressed(log, 't-toys', 100001), false);
+  assertEqual(justPressed([], 't-teeth', 1), false);
 });

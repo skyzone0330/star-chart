@@ -38,6 +38,7 @@ export function createDefaultState() {
     alarmFired: {},
     settings: { sound: true, bonus: true, starEffect: 'fly' }, // starEffect: 'fly'(날아와요) | 'instant'(바로 채워져요)
     activeTimer: null,
+    lastBackupAt: null, // 마지막으로 백업 파일을 저장한 시각
   };
 }
 
@@ -86,6 +87,8 @@ export function loadState(storage = localStorage) {
       if (val && typeof val === 'object') base.alarmFired = val;
     } else if (key === 'activeTimer') {
       base.activeTimer = val && typeof val === 'object' ? val : null;
+    } else if (key === 'lastBackupAt') {
+      base.lastBackupAt = typeof val === 'number' && Number.isFinite(val) ? val : null;
     } else if (key === 'rewardPhotoId') {
       base.rewardPhotoId = typeof val === 'string' ? val : null;
     } else if (typeof val === typeof def) {

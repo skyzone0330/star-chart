@@ -1,6 +1,6 @@
 // 앱 시작점: 상태 보관, 화면 전환
 import { loadState, saveState, createDefaultState } from './state.js';
-import { addStar, isBoardFull, canEarn } from './board.js';
+import { addStar, isBoardFull, canEarn, justPressed } from './board.js';
 import { pickVoice, pickPhrase, fillPhrase, speak } from './voices.js';
 import { celebrate } from './celebrate.js';
 import { isStaleTimer } from './timer.js';
@@ -56,6 +56,10 @@ export const actions = {
     sound.unlock();
     if (!canEarn(state, taskId, Date.now())) {
       showToast('오늘은 끝! 내일 또 해요 🌙');
+      return false;
+    }
+    if (justPressed(state.log, taskId, Date.now())) {
+      showToast('방금 했어요! 조금 있다가 또 눌러요 😊');
       return false;
     }
     busy = true;
