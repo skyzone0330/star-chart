@@ -1,9 +1,8 @@
 // 부모 잠금(곱셈 문제)과 부모 메뉴
 import { h, showPhoto } from './dom.js';
 import { uid, loadState, saveState } from './state.js';
-import { undoLastStar, completeBoard, isBoardFull } from './board.js';
+import { undoLastStar, completeBoard, isBoardFull, weeklyCounts } from './board.js';
 import { speak } from './voices.js';
-import * as sound from './sound.js';
 import { putBlob, getBlob, deleteBlob, listBlobIds } from './media-db.js';
 import { exportBackup, parseBackup } from './backup.js';
 import { todayKey } from './alarms.js';
@@ -89,7 +88,7 @@ export function installParent(app) {
       h('header', { class: 'top' },
         h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
         h('h1', {}, '⚙️ 부모 메뉴')),
-      childSection(s), soundPreviewSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
+      childSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
     window.scrollTo(0, y);
   });
 
@@ -132,38 +131,57 @@ export function installParent(app) {
         } }, '사진 빼기') : null,
         fileIn, photoMsg),
       h('div', { class: 'row' },
-        h('button', { class: 'btn primary', disabled: !full, onclick: () => {
-          if (confirm('선물을 줬나요? 새 별판을 시작할게요.')) update(completeBoard(getState(), Date.now()));
+        h('button', { class: 'btn primary', disabled: !full, onclick: async () => {
+          const cur = getState();
+          const nextGift = (cur.rewardQueue || [])[0];
+          if (!confirm(nextGift ? `선물을 줬나요? 새 별판을 시작하고, 다음 선물은 '${nextGift.text}'로 바뀌어요.` : '선물을 줬나요? 새 별판을 시작할게요.')) return;
+          const next = completeBoard(cur, Date.now());
+          if (nextGift && cur.rewardPhotoId && cur.rewardPhotoId !== next.rewardPhotoId) await deleteBlob(cur.rewardPhotoId);
+          update(next);
         } }, '🎁 선물 줬어요 → 새 별판'),
         h('button', { class: 'btn', disabled: !s.stars.length, onclick: () => {
           if (confirm('마지막 별 1개를 되돌릴까요? (실수로 눌렀을 때만 써 주세요)')) setState(undoLastStar(getState()));
         } }, '↩️ 마지막 별 되돌리기')),
-      h('p', { class: 'hint' }, `지금 별 ${s.stars.length}개 / 목표 ${s.goal}개`));
+      h('p', { class: 'hint' }, `지금 별 ${s.stars.length}개 / 목표 ${s.goal}개`),
+      giftQueue(s));
   }
 
-  // 소리 미리 듣기
-  function soundPreviewSection(s) {
-    const btn = (label, fn) => h('button', { class: 'btn small', onclick: () => { sound.unlock(); fn(); } }, label);
-    return section('preview', '🔊 소리 고르기',
-      h('p', { class: 'hint' }, '폰 미디어 볼륨을 올리고 ▶로 들어 보세요. 마음에 드는 소리에서 "이걸로"를 누르면 바로 바뀌어요.'),
-      soundPicker(s, 'star', 'starSound', '✨ 별 받을 때'),
-      soundPicker(s, 'board', 'boardSound', '🎉 별판 다 찼을 때'),
-      soundPicker(s, 'bell', 'bellSound', '🔔 타이머·알람'),
-      h('p', { class: 'sub' }, '축하 장면 전체'),
-      h('div', { class: 'row' }, btn('⭐ 별 받기 해 보기 (별은 안 늘어요)', () => app.praise())));
-  }
-
-  // 효과음 고르기: ▶로 들어 보고 '이걸로'를 누르면 그 소리를 씀
-  function soundPicker(s, kind, key, title) {
-    const current = sound.choiceFor(kind, s.settings[key]).id;
-    return h('div', { class: 'picker-group' },
-      h('p', { class: 'sub' }, title),
-      sound.SOUND_CHOICES[kind].map(c => h('div', { class: 'sound-row' + (c.id === current ? ' on' : '') },
-        h('button', { class: 'btn small', 'aria-label': `${c.name} 듣기`, onclick: () => { sound.unlock(); sound.play(kind, c.id); } }, '▶'),
-        h('span', { class: 'sound-name' }, c.name),
-        c.id === current
-          ? h('span', { class: 'sound-on' }, '✓ 사용 중')
-          : h('button', { class: 'btn small', onclick: () => update({ settings: { ...getState().settings, [key]: c.id } }) }, '이걸로'))));
+  // 다음 선물 목록: 별판을 다 채워 선물을 주면 다음 선물로 자동으로 넘어감
+  function giftQueue(s) {
+    const queue = s.rewardQueue || [];
+    const name = h('input', { type: 'text', maxlength: 30, placeholder: '예: 레고 자동차', 'aria-label': '다음 선물 이름' });
+    let photoBlob = null;
+    const pickMsg = h('span', { class: 'hint' }, '사진은 넣어도 되고 안 넣어도 돼요');
+    const fileIn = h('input', { type: 'file', accept: 'image/*', class: 'hidden-file', onchange: async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try { photoBlob = await shrinkImage(f); pickMsg.textContent = '📷 사진을 골랐어요'; } catch (err) { pickMsg.textContent = err.message; }
+    } });
+    const add = async () => {
+      const text = name.value.trim();
+      if (!text) { pickMsg.textContent = '선물 이름을 적어 주세요.'; return; }
+      let photoId = null;
+      if (photoBlob) { photoId = 'photo-' + uid(); await putBlob(photoId, photoBlob); }
+      update({ rewardQueue: [...(getState().rewardQueue || []), { id: 'q-' + uid(), text, photoId }] });
+    };
+    const rows = queue.map((q, i) => h('div', { class: 'queue-row' },
+      h('span', { class: 'queue-no' }, `${i + 1}`),
+      q.photoId ? h('button', { class: 'queue-thumb', 'aria-label': `${q.text} 사진 보기`, onclick: async () => {
+        const b = await getBlob(q.photoId); if (b) showPhoto(URL.createObjectURL(b), q.text);
+      } }, '📷') : h('span', { class: 'queue-thumb empty' }, '🎁'),
+      h('span', { class: 'queue-name' }, q.text),
+      h('button', { class: 'btn danger small', onclick: async () => {
+        if (!confirm(`다음 선물 '${q.text}'를 지울까요?`)) return;
+        if (q.photoId) await deleteBlob(q.photoId);
+        update({ rewardQueue: getState().rewardQueue.filter(x => x.id !== q.id) });
+      } }, '삭제')));
+    return h('div', { class: 'recorder' },
+      h('p', { class: 'sub' }, '🎁 다음 선물 미리 정해 두기'),
+      h('p', { class: 'hint' }, '"선물 줬어요"를 누르면 1번 선물이 새 별판의 선물이 돼요.'),
+      rows.length ? rows : h('p', { class: 'hint' }, '아직 정해 둔 다음 선물이 없어요.'),
+      name,
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => fileIn.click() }, '📷 사진 고르기'), fileIn, pickMsg),
+      h('button', { class: 'btn primary wide', onclick: add }, '➕ 다음 선물 추가'));
   }
 
   // 2) 할 일 버튼
@@ -183,13 +201,18 @@ export function installParent(app) {
     const rows = s.tasks.map(t => h('div', { class: 'task-row' },
       h('button', { class: 'emoji-btn', 'aria-label': `${t.name} 그림 바꾸기`, onclick: () => emojiPicker(t.emoji, em => setTask(t.id, { emoji: em })) }, t.emoji),
       h('input', { type: 'text', value: t.name, maxlength: 14, 'aria-label': '할 일 이름', onchange: e => { if (e.target.value.trim()) setTask(t.id, { name: e.target.value.trim() }); } }),
+      h('select', { class: 'limit-select', 'aria-label': `${t.name} 하루 최대 횟수`, onchange: e => setTask(t.id, { dailyLimit: e.target.value ? Number(e.target.value) : null }) },
+        [['', '하루 제한 없음'], ['1', '하루 1번'], ['2', '하루 2번'], ['3', '하루 3번'], ['5', '하루 5번']].map(([v, label]) =>
+          h('option', { value: v, selected: String(t.dailyLimit ?? '') === v }, label))),
       h('button', { class: 'btn danger small', disabled: s.tasks.length <= 1, onclick: () => {
         if (confirm(`'${t.name}' 버튼을 지울까요?`)) update({ tasks: getState().tasks.filter(x => x.id !== t.id) });
       } }, '삭제')));
-    return section('tasks', '🧸 할 일 버튼', rows,
+    return section('tasks', '🧸 할 일 버튼',
+      h('p', { class: 'hint' }, '하루 최대 횟수를 정하면, 그만큼 하면 버튼에 "오늘은 끝!"이 보이고 별이 더 생기지 않아요.'),
+      rows,
       h('button', { class: 'btn wide', onclick: () => emojiPicker(null, em => {
         const name = prompt('할 일 이름을 적어 주세요 (예: 방에서 혼자 자기)');
-        if (name && name.trim()) update({ tasks: [...getState().tasks, { id: 't-' + uid(), emoji: em, name: name.trim().slice(0, 14) }] });
+        if (name && name.trim()) update({ tasks: [...getState().tasks, { id: 't-' + uid(), emoji: em, name: name.trim().slice(0, 14), dailyLimit: null }] });
       }) }, '➕ 할 일 추가'));
   }
 
@@ -329,16 +352,31 @@ export function installParent(app) {
   function settingsSection(s) {
     const toggle = (key, label) => h('label', { class: 'switch' },
       h('input', { type: 'checkbox', checked: s.settings[key], onchange: e => update({ settings: { ...getState().settings, [key]: e.target.checked } }) }), label);
-    return section('settings', '🔊 소리와 보너스',
+    const effect = (value, label) => h('label', { class: 'switch' },
+      h('input', { type: 'radio', name: 'star-effect', value, checked: s.settings.starEffect === value,
+        onchange: () => update({ settings: { ...getState().settings, starEffect: value } }) }), label);
+    return section('settings', '🔊 소리와 효과',
       toggle('sound', '소리·목소리 켜기'),
-      toggle('bonus', '준비 타이머 시간 안에 해내면 보너스 ⚡별 1개 더'));
+      toggle('bonus', '준비 타이머 시간 안에 해내면 보너스 ⚡별 1개 더'),
+      h('p', { class: 'sub' }, '⭐ 별 받을 때 효과'),
+      effect('fly', '별이 날아와요 (누른 버튼에서 별판까지 날아가요)'),
+      effect('instant', '별이 바로 채워져요'));
   }
 
   // 6) 기록
   function historySection(s) {
     const name = id => { const t = s.tasks.find(x => x.id === id); return t ? `${t.emoji} ${t.name}` : '(지운 할 일)'; };
     const recent = s.log.slice(-30).reverse();
+    const week = weeklyCounts(s.log, Date.now());
+    const max = Math.max(1, ...week.map(d => d.count));
+    const total = week.reduce((a, d) => a + d.count, 0);
     return section('history', '📒 기록',
+      h('p', { class: 'sub' }, `이번 주(최근 7일) ${total}번 해냈어요`),
+      h('div', { class: 'week', role: 'img', 'aria-label': week.map(d => `${d.label} ${d.count}번`).join(', ') },
+        week.map((d, i) => h('div', { class: 'week-day' + (i === 6 ? ' today' : '') },
+          h('span', { class: 'week-num' }, String(d.count)),
+          h('span', { class: 'week-bar', style: `height:${Math.round((d.count / max) * 100)}%` }),
+          h('span', { class: 'week-label' }, i === 6 ? '오늘' : d.label)))),
       h('p', { class: 'sub' }, '최근에 해낸 일'),
       recent.length ? h('ul', { class: 'log' }, recent.map(l => h('li', {}, `${when(l.at)}  ${name(l.taskId)}${l.inTime === true ? ' ⏰시간 안에' : ''}${l.bonus ? ' ⚡' : ''}`))) : h('p', { class: 'hint' }, '아직 기록이 없어요.'),
       h('p', { class: 'sub' }, '지난 별판'),
@@ -371,7 +409,7 @@ export function installParent(app) {
       for (const id of ids) { const b = await getBlob(id); if (b) blobs[id] = b; }
       const text = await exportBackup(s, blobs);
       const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-      const a = h('a', { href: url, download: `칭찬별판-백업-${todayKey()}.json` });
+      const a = h('a', { href: url, download: `칭찬별-백업-${todayKey()}.json` });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       msg.textContent = '백업 파일을 저장했어요. 카카오톡 나에게 보내기 등으로 안전한 곳에 두세요.';

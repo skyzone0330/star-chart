@@ -2,9 +2,10 @@
 import { h, delay } from './dom.js';
 import { startTimer, remainingMs, timerEvents, finishTimer } from './timer.js';
 import { dueAlarms, markFired } from './alarms.js';
+import { canEarn } from './board.js';
 import { pickVoice, speak } from './voices.js';
 import * as sound from './sound.js';
-import { TILE_COLORS } from './ui-kid.js';
+import { TILE_COLORS, showToast } from './ui-kid.js';
 
 const MINUTE_CHOICES = [5, 10, 15, 20];
 const RING_R = 88;
@@ -37,11 +38,13 @@ function leftWords(ms) {
 
 export function installTimer(app) {
   const { root, getState, setState, go, actions, registerScreen } = app;
+  // 1초 확인에서 생긴 변경: 부모 메뉴처럼 입력하는 화면에서는 다시 그리지 않고 저장만 함
+  const tickSave = next => (['kid', 'timer'].includes(app.env.screen) ? setState(next) : app.saveQuiet(next));
   let busyAlarm = false;
 
   // 1분 전·끝 알림은 알림음으로 (화면에는 글씨로 보임)
   function sayAlert() {
-    if (getState().settings.sound) sound.play('bell', getState().settings.bellSound);
+    if (getState().settings.sound) sound.play('bell');
   }
 
   // ---- 타이머 설정 화면 ----
@@ -121,7 +124,13 @@ export function installTimer(app) {
     const bonus = inTime && s.settings.bonus;
     setState({ ...s, activeTimer: null });
     go('kid');
-    await actions.pressTask(t.taskId, { bonus, inTime, extra: inTime ? '시간 안에 해냈구나!' : '' });
+    if (!canEarn(getState(), t.taskId, Date.now())) {
+      showToast('오늘은 이미 다 했어요! 내일 또 해요 🌙', 2400);
+      return;
+    }
+    // 타이머로 받은 별은 화면 가운데 아래에서 날아감
+    const fromRect = { left: window.innerWidth / 2 - 30, top: window.innerHeight - 140, width: 60, height: 60 };
+    await actions.pressTask(t.taskId, { bonus, inTime, fromRect, extra: inTime ? '시간 안에 해냈구나!' : '' });
   }
 
   function updateTimerView() {
@@ -187,7 +196,7 @@ export function installTimer(app) {
       h('button', { class: 'done-btn', onclick: () => closed() }, '알겠어요!'));
     document.body.append(el);
     if (s.settings.sound) {
-      sound.play('bell', getState().settings.bellSound);
+      sound.play('bell');
       // 알림용 가족 녹음이 있으면 알림음 뒤에 틀어 줌
       const voice = s.voices.find(v => v.id === alarm.voiceId && v.enabled)
         || pickVoice(s.voices, 'alert', { hasKoreanTTS: false });
@@ -210,7 +219,7 @@ export function installTimer(app) {
     if (s.activeTimer) {
       const { timer, events } = timerEvents(s.activeTimer, now);
       if (events.length) {
-        setState({ ...s, activeTimer: timer });
+        tickSave({ ...s, activeTimer: timer });
         if (events.includes('end')) sayAlert();
         else if (events.includes('warn')) sayAlert();
       }
@@ -221,7 +230,7 @@ export function installTimer(app) {
     if (!busyAlarm) {
       const due = dueAlarms(s.alarms, s.alarmFired, now);
       if (due.length) {
-        setState({ ...s, alarmFired: markFired(s.alarmFired, due[0].id, now) });
+        tickSave({ ...s, alarmFired: markFired(s.alarmFired, due[0].id, now) });
         showAlarm(due[0]);
       }
     }

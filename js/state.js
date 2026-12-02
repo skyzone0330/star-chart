@@ -1,5 +1,4 @@
 // 앱 상태: 기본값, 불러오기, 저장
-import { choiceFor } from './sound.js';
 export const STORAGE_KEY = 'starChart.v1';
 
 export function uid() {
@@ -13,14 +12,15 @@ export function createDefaultState() {
     goal: 10,
     rewardText: '',
     rewardPhotoId: null,
+    rewardQueue: [], // 다음 선물 목록 [{ id, text, photoId }]
     tasks: [
-      { id: 't-teeth', emoji: '🪥', name: '양치' },
-      { id: 't-meal', emoji: '🍚', name: '밥 혼자 먹기' },
-      { id: 't-toys', emoji: '🧸', name: '장난감 정리' },
-      { id: 't-dress', emoji: '👕', name: '옷 입기' },
-      { id: 't-shoes', emoji: '👟', name: '신발 정리' },
-      { id: 't-sleep', emoji: '🛏️', name: '방에서 혼자 자기' },
-      { id: 't-self', emoji: '⭐', name: '스스로 했어요' },
+      { id: 't-teeth', emoji: '🪥', name: '양치', dailyLimit: 3 },
+      { id: 't-meal', emoji: '🍚', name: '밥 혼자 먹기', dailyLimit: 3 },
+      { id: 't-toys', emoji: '🧸', name: '장난감 정리', dailyLimit: null },
+      { id: 't-dress', emoji: '👕', name: '옷 입기', dailyLimit: null },
+      { id: 't-shoes', emoji: '👟', name: '신발 정리', dailyLimit: null },
+      { id: 't-sleep', emoji: '🛏️', name: '방에서 혼자 자기', dailyLimit: 1 },
+      { id: 't-self', emoji: '⭐', name: '스스로 했어요', dailyLimit: null },
     ],
     stars: [],
     boards: [],
@@ -36,7 +36,7 @@ export function createDefaultState() {
     voices: [], // 가족이 직접 녹음한 목소리만 들어감
     alarms: [],
     alarmFired: {},
-    settings: { sound: true, bonus: true, starSound: 'success-1', boardSound: 'reward-3', bellSound: 'bell-funny' },
+    settings: { sound: true, bonus: true, starEffect: 'fly' }, // starEffect: 'fly'(날아와요) | 'instant'(바로 채워져요)
     activeTimer: null,
   };
 }
@@ -45,6 +45,7 @@ export function createDefaultState() {
 const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 const isStr = x => typeof x === 'string';
 const ITEM_OK = {
+  rewardQueue: q => isObj(q) && isStr(q.id) && isStr(q.text) && q.text.length > 0 && (q.photoId == null || isStr(q.photoId)),
   tasks: t => isObj(t) && isStr(t.id) && isStr(t.emoji) && isStr(t.name) && t.name.length > 0,
   stars: s => isObj(s) && isStr(s.taskId) && typeof s.at === 'number',
   boards: b => isObj(b) && typeof b.completedAt === 'number' && typeof b.goal === 'number',
@@ -77,11 +78,9 @@ export function loadState(storage = localStorage) {
       if (typeof val === 'number' && Number.isFinite(val)) base.goal = Math.min(GOAL_MAX, Math.max(GOAL_MIN, Math.round(val)));
     } else if (key === 'settings') {
       if (val && typeof val === 'object') {
-        const st = { ...def, ...val };
-        st.starSound = choiceFor('star', st.starSound).id;
-        st.boardSound = choiceFor('board', st.boardSound).id;
-        st.bellSound = choiceFor('bell', st.bellSound).id;
-        base.settings = st;
+        // 알고 있는 설정만 남김 (예전 소리 고르기 값 등은 버림)
+        for (const k of Object.keys(def)) if (typeof val[k] === typeof def[k]) base.settings[k] = val[k];
+        if (!['fly', 'instant'].includes(base.settings.starEffect)) base.settings.starEffect = 'fly';
       }
     } else if (key === 'alarmFired') {
       if (val && typeof val === 'object') base.alarmFired = val;

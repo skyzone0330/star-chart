@@ -14,10 +14,12 @@ function el(tag, attrs) {
   return e;
 }
 
-// kind: 'filled' | 'bonus' | 'empty'
+// kind: 'filled' | 'bonus' | 'empty' / size: null이면 CSS 크기를 따름
 export function starSvg(kind = 'filled', { size = 40, sparkle = false } = {}) {
   const s = STYLES[kind] || STYLES.filled;
-  const svg = el('svg', { viewBox: '-22 -22 44 44', width: size, height: size, 'aria-hidden': 'true', class: `star star-${kind}` });
+  const attrs = { viewBox: '-22 -22 44 44', 'aria-hidden': 'true', class: `star star-${kind}` };
+  if (size) { attrs.width = size; attrs.height = size; } // size가 없으면 CSS로 크기를 정함
+  const svg = el('svg', attrs);
   svg.append(el('polygon', { points: POINTS, fill: s.fill, stroke: s.stroke, 'stroke-width': 6, 'stroke-linejoin': 'round' }));
   if (s.face) {
     svg.append(

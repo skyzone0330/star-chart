@@ -1,6 +1,6 @@
 import { test, assert, assertEqual } from './harness.js';
 import { createDefaultState } from '../js/state.js';
-import { addStar, undoLastStar, isBoardFull, completeBoard, remaining } from '../js/board.js';
+import { addStar, undoLastStar, isBoardFull, completeBoard, remaining, countToday, canEarn, weeklyCounts, rewardProgress } from '../js/board.js';
 
 const base = () => createDefaultState();
 
@@ -64,4 +64,61 @@ test('boardColumns balances rows (phone max 6 per row)', async () => {
   assertEqual([5, 6, 8, 10, 12, 14, 16, 18, 20, 30].map(cols), [5, 6, 4, 5, 6, 5, 4, 6, 5, 6]);
   assertEqual(boardColumns(10, 10), 10);
   assertEqual(boardColumns(20, 10), 10);
+});
+
+const AT = (d, h = 9) => new Date(2026, 11, d, h, 0, 0).getTime();
+
+test('undo removes the matching log entry', () => {
+  let s = addStar(base(), { taskId: 'a', at: 1 });
+  s = addStar(s, { taskId: 'b', at: 2 });
+  s = undoLastStar(s);
+  assertEqual(s.log.map(l => l.taskId), ['a']);
+});
+test('undo of a bonus star keeps the log entry but clears bonus', () => {
+  let s = addStar(base(), { taskId: 'a', bonus: true, inTime: true, at: 5 });
+  s = undoLastStar(s);
+  assertEqual(s.stars.length, 1);
+  assertEqual(s.log, [{ taskId: 'a', at: 5, bonus: false, inTime: true }]);
+});
+test('countToday counts only today for that task', () => {
+  const log = [{ taskId: 't', at: AT(1, 8) }, { taskId: 't', at: AT(2, 8) }, { taskId: 't', at: AT(2, 12) }, { taskId: 'x', at: AT(2, 9) }];
+  assertEqual(countToday(log, 't', AT(2, 20)), 2);
+});
+test('canEarn respects dailyLimit and no-limit tasks', () => {
+  let s = base();
+  s.tasks = [{ id: 't', emoji: 'a', name: 'n', dailyLimit: 2 }, { id: 'u', emoji: 'b', name: 'm', dailyLimit: null }];
+  s.log = [{ taskId: 't', at: AT(2, 8) }, { taskId: 't', at: AT(2, 9) }, { taskId: 'u', at: AT(2, 9) }];
+  assertEqual(canEarn(s, 't', AT(2, 10)), false);
+  assertEqual(canEarn(s, 't', AT(3, 10)), true, 'next day');
+  assertEqual(canEarn(s, 'u', AT(2, 10)), true);
+});
+test('weeklyCounts returns last 7 days ending today', () => {
+  const log = [{ taskId: 't', at: AT(2, 8) }, { taskId: 't', at: AT(2, 9) }, { taskId: 't', at: AT(1, 9) }, { taskId: 't', at: AT(1, 9) - 8 * 86400000 }];
+  const w = weeklyCounts(log, AT(2, 20));
+  assertEqual(w.length, 7);
+  assertEqual(w[6].key, '2026-12-02');
+  assertEqual(w.map(d => d.count), [0, 0, 0, 0, 0, 1, 2]);
+  assertEqual(w[6].label, ['일', '월', '화', '수', '목', '금', '토'][new Date(2026, 11, 2).getDay()]);
+});
+test('completeBoard moves to the next queued reward', () => {
+  let s = base(); s.goal = 1; s.rewardText = '공룡'; s.rewardPhotoId = 'p0';
+  s.rewardQueue = [{ id: 'q1', text: '레고', photoId: 'p1' }, { id: 'q2', text: '책', photoId: null }];
+  s = addStar(s, { taskId: 'a' });
+  s = completeBoard(s, 9);
+  assertEqual([s.rewardText, s.rewardPhotoId, s.rewardQueue.map(q => q.id)], ['레고', 'p1', ['q2']]);
+  assertEqual(s.boards[0].rewardText, '공룡');
+});
+test('completeBoard keeps the same reward when queue is empty', () => {
+  let s = base(); s.goal = 1; s.rewardText = '공룡';
+  s = completeBoard(addStar(s, { taskId: 'a' }), 9);
+  assertEqual(s.rewardText, '공룡');
+});
+
+test('rewardProgress gives collected, left and percent (excluding incoming stars)', () => {
+  let s = base(); s.goal = 10;
+  for (let i = 0; i < 7; i++) s = addStar(s, { taskId: 'a', at: i });
+  assertEqual(rewardProgress(s), { collected: 7, left: 3, pct: 70 });
+  assertEqual(rewardProgress(s, 1), { collected: 6, left: 4, pct: 60 });
+  s.goal = 5;
+  assertEqual(rewardProgress(s), { collected: 5, left: 0, pct: 100 });
 });

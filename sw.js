@@ -1,15 +1,13 @@
 // 서비스 워커: 앱 파일을 폰에 저장해 두고 인터넷 없이도 열리게 함
 // ⚠️ 앱 파일을 바꿔서 올릴 때마다 VERSION 숫자를 꼭 올린다.
 //    (버전 단위로 한꺼번에 받아서, 옛 파일과 새 파일이 섞이지 않게 함)
-const VERSION = 'star-chart-v11';
+const VERSION = 'star-chart-v14';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   './js/app.js', './js/state.js', './js/board.js', './js/timer.js', './js/alarms.js', './js/voices.js',
   './js/media-db.js', './js/backup.js', './js/sound.js', './js/dom.js', './js/celebrate.js', './js/star-svg.js',
   './js/ui-kid.js', './js/ui-timer.js', './js/ui-parent.js',
-  './sounds/success-1.mp3', './sounds/success-2.mp3', './sounds/success-3.mp3',
-  './sounds/reward-1.mp3', './sounds/reward-2.mp3', './sounds/reward-3.mp3', './sounds/reward-4.mp3', './sounds/reward-5.mp3',
-  './sounds/bell-funny.mp3', './sounds/bell-funk.mp3',
+  './sounds/success-1.mp3', './sounds/reward-3.mp3', './sounds/bell-funny.mp3',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 

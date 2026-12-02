@@ -12,7 +12,7 @@ test('default state has 7 tasks, goal 10, 6 phrases, no built-in voices', () => 
   assertEqual(s.goal, 10);
   assertEqual(s.phrases.length, 6);
   assertEqual(s.voices, []);
-  assertEqual(s.settings, { sound: true, bonus: true, starSound: 'success-1', boardSound: 'reward-3', bellSound: 'bell-funny' });
+  assertEqual(s.settings, { sound: true, bonus: true, starEffect: 'fly' });
   assert(s.tasks.some(t => t.name === '방에서 혼자 자기'), '혼자 자기 포함');
 });
 test('loadState on empty storage returns default', () => {
@@ -22,7 +22,7 @@ test('loadState merges partial saved data', () => {
   const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ childName: '하늘', settings: { bonus: false }, tasks: 'bad' }) });
   const s = loadState(st);
   assertEqual(s.childName, '하늘');
-  assertEqual(s.settings, { sound: true, bonus: false, starSound: 'success-1', boardSound: 'reward-3', bellSound: 'bell-funny' });
+  assertEqual(s.settings, { sound: true, bonus: false, starEffect: 'fly' });
   assertEqual(s.tasks.length, 7, 'non-array tasks ignored');
 });
 test('loadState on invalid JSON returns default', () => {
@@ -68,8 +68,25 @@ test('loadState drops old character voices but keeps family recordings', () => {
   ] }) });
   assertEqual(loadState(st).voices.map(v => v.id), ['rec-1']);
 });
-test('loadState replaces removed sound choices with defaults', () => {
-  const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ settings: { starSound: 'star-confirm', boardSound: 'board-steel' } }) });
-  const s = loadState(st);
-  assertEqual([s.settings.starSound, s.settings.boardSound], ['success-1', 'reward-3']);
+test('loadState drops old sound choice settings', () => {
+  const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ settings: { starSound: 'star-confirm', bonus: false } }) });
+  assertEqual(loadState(st).settings, { sound: true, bonus: false, starEffect: 'fly' });
+});
+
+test('default tasks have daily limits for teeth, meal, sleep', () => {
+  const s = createDefaultState();
+  const lim = Object.fromEntries(s.tasks.map(t => [t.id, t.dailyLimit]));
+  assertEqual([lim['t-teeth'], lim['t-meal'], lim['t-sleep'], lim['t-toys']], [3, 3, 1, null]);
+  assertEqual(s.rewardQueue, []);
+});
+test('loadState keeps valid reward queue items only', () => {
+  const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ rewardQueue: [null, { id: 'q1', text: '레고', photoId: null }, { id: 'q2' }, { id: 'q3', text: '책', photoId: 'photo-1' }] }) });
+  assertEqual(loadState(st).rewardQueue.map(q => q.id), ['q1', 'q3']);
+});
+
+test('starEffect accepts only fly or instant', () => {
+  const ok = loadState(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ settings: { starEffect: 'instant' } }) }));
+  assertEqual(ok.settings.starEffect, 'instant');
+  const bad = loadState(fakeStorage({ [STORAGE_KEY]: JSON.stringify({ settings: { starEffect: 'zoom' } }) }));
+  assertEqual(bad.settings.starEffect, 'fly');
 });
