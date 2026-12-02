@@ -130,7 +130,7 @@ export function installTimer(app) {
     }
     // 타이머로 받은 별은 화면 가운데 아래에서 날아감
     const fromRect = { left: window.innerWidth / 2 - 30, top: window.innerHeight - 140, width: 60, height: 60 };
-    await actions.pressTask(t.taskId, { bonus, inTime, fromRect, extra: inTime ? '시간 안에 해냈구나!' : '' });
+    await actions.pressTask(t.taskId, { bonus, inTime, fromRect, guard: false, extra: inTime ? '시간 안에 해냈구나!' : '' });
   }
 
   function updateTimerView() {

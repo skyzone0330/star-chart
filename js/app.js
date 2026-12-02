@@ -1,6 +1,6 @@
 // 앱 시작점: 상태 보관, 화면 전환
 import { loadState, saveState, createDefaultState } from './state.js';
-import { addStar, isBoardFull, canEarn, justPressed } from './board.js';
+import { addStar, isBoardFull, canEarn, justEarned } from './board.js';
 import { pickVoice, pickPhrase, fillPhrase, speak } from './voices.js';
 import { celebrate } from './celebrate.js';
 import { isStaleTimer } from './timer.js';
@@ -51,15 +51,16 @@ export async function praise({ extra = '', bonus = false } = {}) {
 }
 
 export const actions = {
-  async pressTask(taskId, { bonus = false, inTime = null, extra = '', fromRect = null } = {}) {
+  async pressTask(taskId, { bonus = false, inTime = null, extra = '', fromRect = null, guard = true } = {}) {
     if (busy) return false;
     sound.unlock();
     if (!canEarn(state, taskId, Date.now())) {
       showToast('오늘은 끝! 내일 또 해요 🌙');
       return false;
     }
-    if (justPressed(state.log, taskId, Date.now())) {
-      showToast('방금 했어요! 조금 있다가 또 눌러요 😊');
+    // 준비 타이머 완료(guard:false)는 진짜로 해낸 일이라 막지 않음
+    if (guard && justEarned(state.log, Date.now())) {
+      showToast('방금 별 받았어요! 조금 있다가 또 눌러요 😊');
       return false;
     }
     busy = true;
@@ -79,6 +80,12 @@ export const actions = {
       if (!wasFull && isBoardFull(state) && state.settings.sound) sound.play('board');
       return true;
     } finally { incoming = 0; busy = false; }
+  },
+  // 비밀 선물 상자 열기 (별판이 다 찼을 때만)
+  openGift() {
+    if (!isBoardFull(state) || state.giftOpened) return;
+    if (state.settings.sound) { sound.unlock(); sound.play('star'); }
+    setState({ ...state, giftOpened: true });
   },
   openTimerSetup() { go('timerSetup'); },
   openParent() { go('gate'); },

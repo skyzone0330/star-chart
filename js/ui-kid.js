@@ -28,7 +28,10 @@ const roadTitle = left => (left === 1 ? '별 1개만 더! 거의 다 왔어!' : 
 function rewardView(state, photoUrl, incoming) {
   const { collected, left, pct } = rewardProgress(state, incoming);
   const walker = h('div', { class: 'walker', style: `left:${pct}%` }, starSvg('filled', { size: null }));
-  const gift = photoUrl
+  const secret = state.settings.giftSecret;
+  const gift = secret
+    ? h('div', { class: 'road-gift secret' + (left === 1 ? ' shake' : ''), 'aria-hidden': 'true' }, '🎁', h('span', { class: 'secret-q' }, '?'))
+    : photoUrl
     ? h('button', { class: 'road-gift photo' + (left === 1 ? ' shake' : ''), 'aria-label': '선물 사진 크게 보기', onclick: () => showPhoto(photoUrl, state.rewardText) },
       h('img', { src: photoUrl, alt: '선물' }))
     : h('div', { class: 'road-gift' + (left === 1 ? ' shake' : ''), 'aria-hidden': 'true' }, '🎁');
@@ -39,7 +42,7 @@ function rewardView(state, photoUrl, incoming) {
       gift),
     h('div', { class: 'road-ends' },
       h('span', { class: 'road-count' }, `${collected}개 모았어`),
-      h('span', {}, state.rewardText ? `🎁 ${state.rewardText}` : `${state.goal}개면 선물`)));
+      h('span', {}, secret ? '🎁 비밀 선물!' : state.rewardText ? `🎁 ${state.rewardText}` : `${state.goal}개면 선물`)));
 }
 
 // 별이 칸에 박힌 뒤, 선물 길의 별도 한 칸 앞으로 걸어감
@@ -69,6 +72,8 @@ function taskTile(t, i, state, actions, now) {
   done ? h('span', { class: 'task-done' }, '오늘은 끝!') : null);
 }
 
+let justOpened = false; // 방금 상자를 열었으면 등장 효과를 한 번 보여 줌
+
 export function renderKid(root, state, { actions, photoUrl, incoming = 0, now = Date.now() }) {
   const title = state.childName ? `${state.childName}의 칭찬별` : '칭찬별';
   const header = h('header', { class: 'top' },
@@ -79,12 +84,29 @@ export function renderKid(root, state, { actions, photoUrl, incoming = 0, now = 
   if (isBoardFull(state)) {
     const extra = state.stars.length - state.goal;
     const extraIncoming = Math.min(extra, incoming);
+    const closed = state.settings.giftSecret && !state.giftOpened;
+    const reveal = justOpened; justOpened = false;
+    const openBox = async e => {
+      const box = e.currentTarget;
+      if (box.classList.contains('box-pop')) return;
+      box.classList.add('box-pop');
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      await delay(reduce ? 0 : 650);
+      justOpened = true;
+      actions.openGift();
+    };
+    const prize = closed
+      ? [h('button', { class: 'secret-box', 'aria-label': '선물 상자 열기', onclick: openBox }, '🎁', h('span', { class: 'secret-q' }, '?')),
+        h('p', { class: 'gift-name' }, '눌러서 열어 봐!')]
+      : [h('div', { class: reveal ? 'reveal' : '' },
+        reveal ? h('div', { class: 'reveal-sparks', 'aria-hidden': 'true' }, Array.from({ length: 8 }, (_, k) => h('i', { style: `--a:${k * 45}deg` }, starSvg('filled', { size: 34 })))) : null,
+        photoUrl ? h('img', { class: 'gift-photo', src: photoUrl, alt: '선물', onclick: () => showPhoto(photoUrl, state.rewardText) }) : h('div', { class: 'gift-icon' }, '🎁'),
+        state.rewardText ? h('p', { class: 'gift-name' }, state.rewardText) : null)];
     root.replaceChildren(h('main', { class: 'kid' }, header, boardView(state, incoming),
       h('section', { class: 'gift-day' },
         h('div', { class: 'gift-burst' }, starSvg('filled', { size: 56, sparkle: true }), starSvg('bonus', { size: 44 }), starSvg('filled', { size: 56, sparkle: true })),
-        h('h2', {}, '선물 받는 날!'),
-        photoUrl ? h('img', { class: 'gift-photo', src: photoUrl, alt: '선물', onclick: () => showPhoto(photoUrl, state.rewardText) }) : h('div', { class: 'gift-icon' }, '🎁'),
-        state.rewardText ? h('p', { class: 'gift-name' }, state.rewardText) : null,
+        h('h2', {}, closed ? '선물 상자가 왔어요!' : '선물 받는 날!'),
+        prize,
         extra > 0 ? h('p', { class: 'extra-stars' + (extraIncoming ? ' incoming' : '') },
           starSvg('filled', { size: 30 }), ` +${extra} 다음 별판에 모아 뒀어요`) : null,
         h('p', { class: 'hint' }, '엄마·아빠가 ⚙️에서 "선물 줬어요"를 누르면 새 별판이 시작돼요'))));

@@ -130,6 +130,9 @@ export function installParent(app) {
           await deleteBlob(s.rewardPhotoId); update({ rewardPhotoId: null });
         } }, '사진 빼기') : null,
         fileIn, photoMsg),
+      h('label', { class: 'switch' },
+        h('input', { type: 'checkbox', checked: s.settings.giftSecret, onchange: e => update({ settings: { ...getState().settings, giftSecret: e.target.checked } }) }),
+        '🤫 선물 비밀로 하기 (별판이 다 차면 아이가 상자를 열어 확인해요)'),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', disabled: !full, onclick: async () => {
           const cur = getState();

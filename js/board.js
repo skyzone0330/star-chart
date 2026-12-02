@@ -38,12 +38,10 @@ export function canEarn(state, taskId, now = Date.now()) {
   return limit === null || countToday(state.log, taskId, now) < limit;
 }
 
-// 같은 할 일을 방금(기본 10초 안에) 눌렀으면 true — 연속으로 눌려 별이 여러 개 생기는 것 막기
-export function justPressed(log, taskId, now = Date.now(), ms = 10000) {
-  for (let i = log.length - 1; i >= 0; i--) {
-    if (log[i].taskId === taskId) return now - log[i].at < ms && now >= log[i].at;
-  }
-  return false;
+// 어느 할 일이든 방금(기본 10초 안에) 별을 받았으면 true — 연달아 눌러 별이 여러 개 생기는 것 막기
+export function justEarned(log, now = Date.now(), ms = 10000) {
+  const last = log[log.length - 1];
+  return !!last && now >= last.at && now - last.at < ms;
 }
 
 // 오늘을 포함한 최근 7일 해낸 일 개수
@@ -69,6 +67,7 @@ export function remaining(state) {
 export function completeBoard(state, at = Date.now()) {
   const next = {
     ...state,
+    giftOpened: false,
     stars: state.stars.slice(state.goal),
     boards: [...state.boards, { completedAt: at, goal: state.goal, rewardText: state.rewardText }],
   };
