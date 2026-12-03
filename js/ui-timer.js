@@ -91,6 +91,14 @@ export function installTimer(app) {
       h('button', { class: 'btn ghost wide', onclick: () => go('ready') }, '🌅 준비 모드 (화면 켜 두기)')));
   });
 
+  // 타이머 화면에서 뒤로가기: 그만할지 물어봄
+  app.registerLeaveGuard('timer', async () => {
+    if (!getState().activeTimer) return true;
+    if (!confirm('타이머를 그만할까요?')) return false;
+    app.saveQuiet({ ...getState(), activeTimer: null }); // 화면은 이어서 별판으로 바뀜
+    return true;
+  });
+
   // ---- 타이머 진행 화면 ----
   registerScreen('timer', () => {
     const s = getState();

@@ -89,10 +89,55 @@ export const actions = {
   },
   openTimerSetup() { go('timerSetup'); },
   openParent() { go('gate'); },
-  goHome() { go('kid'); },
+  goHome() { leaveToKid(false); },
 };
 
-export function go(name) { screen = name; render(); }
+// ---- 화면 이동과 폰 뒤로가기 ----
+// 별판이 아닌 화면에 들어갈 때 폰에 "한 칸 들어왔다"고 알려 둠 → 뒤로가기를 누르면 앱이 꺼지지 않고 별판으로 감
+let depth = 0;          // 0: 별판, 1: 다른 화면에 들어와 있음
+let ignorePop = false;  // 앱이 스스로 history.back() 했을 때 생기는 popstate는 무시
+const leaveGuards = {}; // 화면별 "나가기 전 확인" (예: 부모 메뉴 저장 안 함)
+// 별판 지킴이: 별판 아래에 한 칸을 더 깔아 둠 → 별판에서 뒤로가기를 누르면 바로 닫히지 않고 "한 번 더 누르면 닫혀요"
+// (크롬은 사용자가 화면을 만지기 전에 만든 칸은 건너뛰므로, 처음 터치할 때 깔아 둠)
+let atBase = true;      // 지킴이 칸이 아직 없음 (뒤로가기를 누르면 바로 닫힘)
+let exitTimer = null;
+function ensureGuard() {
+  if (!atBase) return;
+  history.pushState({ starChart: 'kid' }, '');
+  atBase = false;
+  clearTimeout(exitTimer); exitTimer = null;
+}
+if (history.state?.starChart === 'kid') atBase = false; // 새로고침해도 칸이 남아 있음
+else if (history.state?.starChart === 'sub') { history.replaceState({ starChart: 'kid' }, ''); atBase = false; }
+export function registerLeaveGuard(name, fn) { leaveGuards[name] = fn; }
+
+export function go(name) {
+  if (name !== 'kid' && depth === 0) { ensureGuard(); history.pushState({ starChart: 'sub' }, ''); depth = 1; }
+  else if (name === 'kid' && depth === 1) { depth = 0; ignorePop = true; history.back(); }
+  screen = name;
+  render();
+}
+
+// ⬅️ 버튼이나 폰 뒤로가기로 별판에 돌아가기 (화면별 확인을 먼저 거침)
+async function leaveToKid(fromPop) {
+  const guard = leaveGuards[screen];
+  if (guard && !(await guard())) {
+    if (fromPop) { history.pushState({ starChart: 'sub' }, ''); depth = 1; } // 나가지 않기로 했으면 다시 한 칸 들어옴
+    return;
+  }
+  if (fromPop) depth = 0;
+  go('kid');
+}
+window.addEventListener('popstate', e => {
+  if (ignorePop) { ignorePop = false; return; }
+  if (depth === 1) { leaveToKid(true); return; }
+  if (e.state?.starChart === 'kid') return; // 아직 지킴이 칸 위에 있음
+  // 별판에서 뒤로가기: 2초 안에 한 번 더 누르면 닫힘
+  atBase = true;
+  showToast('한 번 더 누르면 칭찬별이 닫혀요', 2000);
+  clearTimeout(exitTimer);
+  exitTimer = setTimeout(ensureGuard, 2000);
+});
 
 const screens = { kid: () => renderKid(root, state, { actions, photoUrl: photo.url, incoming }) };
 export function registerScreen(name, fn) { screens[name] = fn; }
@@ -105,7 +150,7 @@ export function render() {
 
 
 // 휴대폰은 첫 터치 때 소리를 깨워 둬야 나중에(알람·타이머) 소리가 남
-document.addEventListener('pointerdown', () => { sound.unlock(); sound.preload(); }, { capture: true });
+document.addEventListener('pointerdown', () => { sound.unlock(); sound.preload(); if (!exitTimer) ensureGuard(); }, { capture: true });
 
 try {
   render();
@@ -116,7 +161,7 @@ try {
   render();
   alert('저장된 기록을 읽지 못해 처음 상태로 시작해요. 부모 메뉴의 백업 불러오기로 되살릴 수 있어요.');
 }
-const app = { root, getState, setState, saveQuiet, go, actions, registerScreen, env, praise, photoUrl };
+const app = { root, getState, setState, saveQuiet, go, actions, registerScreen, registerLeaveGuard, env, praise, photoUrl };
 installParent(app);
 installTimer(app);
 

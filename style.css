@@ -287,3 +287,13 @@ button { cursor: pointer; border: 0; -webkit-user-select: none; user-select: non
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 .backup-nag { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
 .backup-nag p { margin: 0; }
+
+/* 부모 메뉴 저장 막대 */
+.save-bar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px -4px 0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--card, #fff); border-radius: 20px 20px 0 0; box-shadow: 0 -4px 12px rgba(46, 74, 107, .15); }
+.save-bar .save-state { font-weight: 700; color: #4C7A55; }
+.save-bar.dirty .save-state { color: #C2410C; }
+.save-bar .btn { flex: none; min-width: 110px; }
+.save-bar.dirty .btn { animation: savePulse 1.4s ease-in-out infinite; }
+@keyframes savePulse { 50% { transform: scale(1.06); } }
+.ask-save { display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
+.ask-title { font-size: 1.25rem; font-weight: 800; margin: 4px 0 6px; }

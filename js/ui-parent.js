@@ -1,11 +1,13 @@
 // 부모 잠금(곱셈 문제)과 부모 메뉴
 import { h, showPhoto } from './dom.js';
-import { uid, loadState, saveState } from './state.js';
+import { uid, loadState, saveState, createDefaultState } from './state.js';
 import { completeBoard, isBoardFull, weeklyCounts, setStarCount } from './board.js';
 import { speak } from './voices.js';
 import { putBlob, getBlob, deleteBlob, listBlobIds } from './media-db.js';
 import { exportBackup, parseBackup, needsBackup } from './backup.js';
 import { todayKey } from './alarms.js';
+import { makeDraft, isDirty, applyDraft, blobsToDelete, blobsToDiscard } from './draft.js';
+import { showToast } from './ui-kid.js';
 
 const EMOJIS = ['🪥', '🍚', '🧸', '👕', '👟', '🛏️', '⭐', '🛁', '📚', '🎒', '🧦', '🧤', '🙏', '🚽', '🧼', '💧',
   '🥦', '🍎', '🥛', '🍽️', '🧹', '🗑️', '🌱', '🐶', '🎨', '✏️', '🎹', '⚽', '🚲', '🤝', '💤', '🌙',
@@ -50,6 +52,9 @@ export function installParent(app) {
   const openSections = new Set(['child']);
   let flash = '';
   let editingAlarmId = null;
+  let draft = null;          // 저장 전 바꾼 내용 (아이 이름·목표·선물·할 일·문장·알람·설정)
+  let created = new Set();   // 저장 전에 새로 넣은 사진 번호 (저장 안 하면 지움)
+  const draftPhotos = {};    // 저장 전 사진 미리보기 주소
 
   // ---- 잠금 화면 ----
   registerScreen('gate', () => {
@@ -58,7 +63,7 @@ export function installParent(app) {
     const input = h('input', { type: 'number', inputmode: 'numeric', class: 'gate-input', 'aria-label': '답' });
     const msg = h('p', { class: 'form-msg', role: 'alert' });
     const check = () => {
-      if (Number(input.value) === a * b) go('parent');
+      if (Number(input.value) === a * b) { draft = makeDraft(getState()); created = new Set(); go('parent'); }
       else { msg.textContent = '틀렸어요. 다시 해 볼까요?'; setTimeout(() => go('gate'), 900); }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
@@ -79,22 +84,93 @@ export function installParent(app) {
     d.addEventListener('toggle', () => { d.open ? openSections.add(id) : openSections.delete(id); });
     return d;
   }
-  const update = patch => setState({ ...getState(), ...patch });
+  // 바꾼 내용은 draft에만 (저장 버튼을 눌러야 반영)
+  const update = patch => { draft = { ...draft, ...patch }; go('parent'); };
+  // 글자 입력: 화면을 다시 그리지 않음 (입력 중 저장 버튼이 사라지지 않게)
+  const updateQuiet = patch => { draft = { ...draft, ...patch }; refreshBar(); };
+  // 바로 실행되는 일 (선물 줬어요·별 개수·녹음·백업): 진짜 상태를 바로 바꿈
+  const updateNow = patch => setState({ ...getState(), ...patch });
+
+  async function commit() {
+    const old = getState();
+    const next = applyDraft(old, draft);
+    for (const id of blobsToDelete(old, next, created)) await deleteBlob(id);
+    created = new Set();
+    draft = makeDraft(next);
+    setState(next);
+  }
+  async function discard() {
+    for (const id of blobsToDiscard(getState(), created)) await deleteBlob(id);
+    created = new Set();
+    draft = null;
+  }
+
+  function refreshBar() {
+    const bar = root.querySelector('.save-bar');
+    if (!bar) return;
+    const dirty = isDirty(getState(), draft);
+    bar.classList.toggle('dirty', dirty);
+    bar.querySelector('.save-state').textContent = dirty ? '✏️ 저장 안 한 내용 있음' : '✅ 모두 저장됐어요';
+    bar.querySelector('button').disabled = !dirty;
+  }
+
+  // 저장 안 하고 나가려 할 때 묻는 창
+  function askSave() {
+    return new Promise(resolve => {
+      const done = v => { dlg.remove(); resolve(v); };
+      const dlg = h('div', { class: 'overlay picker', role: 'dialog', 'aria-modal': 'true' },
+        h('div', { class: 'picker-box ask-save' },
+          h('p', { class: 'ask-title' }, '바꾼 내용을 저장할까요?'),
+          h('button', { class: 'btn primary wide', onclick: () => done('save') }, '💾 저장하고 나가기'),
+          h('button', { class: 'btn danger wide', onclick: () => done('discard') }, '저장 안 하고 나가기'),
+          h('button', { class: 'btn wide', onclick: () => done('stay') }, '계속 고치기')));
+      document.body.append(dlg);
+    });
+  }
+
+  app.registerLeaveGuard('parent', async () => {
+    document.activeElement?.blur?.();
+    if (!isDirty(getState(), draft)) { await discard(); return true; }
+    const pick = await askSave();
+    if (pick === 'stay') return false;
+    if (pick === 'save') { await commit(); showToast('저장했어요 ✅'); }
+    await discard();
+    return true;
+  });
+
+  // 저장 전 사진도 미리보기로 보여 줌
+  function photoUrlFor(id) {
+    if (!id) return null;
+    if (id === getState().rewardPhotoId) return app.photoUrl();
+    if (draftPhotos[id]) return draftPhotos[id];
+    getBlob(id).then(b => { if (b) { draftPhotos[id] = URL.createObjectURL(b); go('parent'); } });
+    return null;
+  }
 
   registerScreen('parent', () => {
     const y = window.scrollY;
-    const s = getState();
+    if (!draft) { draft = makeDraft(getState()); created = new Set(); }
+    const real = getState();
+    const s = applyDraft(real, draft); // 화면에는 저장 전 내용까지 보여 줌
     root.replaceChildren(h('main', { class: 'parent' },
       h('header', { class: 'top' },
         h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
         h('h1', {}, '⚙️ 부모 메뉴')),
-      backupReminder(s), childSection(s), tasksSection(s), voicesSection(s), alarmsSection(s), settingsSection(s), historySection(s), backupSection()));
+      backupReminder(real), childSection(s, real), tasksSection(s), voicesSection(s, real), alarmsSection(s), settingsSection(s), historySection(real), backupSection(),
+      h('div', { class: 'save-bar', role: 'status' },
+        h('span', { class: 'save-state' }),
+        h('button', { class: 'btn primary', onclick: async () => {
+          document.activeElement?.blur?.();
+          await commit();
+          showToast('저장했어요 ✅');
+        } }, '💾 저장'))));
+    refreshBar();
     window.scrollTo(0, y);
   });
 
   // 1) 아이와 선물
-  function childSection(s) {
-    const full = isBoardFull(s);
+  function childSection(s, real) {
+    const full = isBoardFull(real);
     const photoMsg = h('span', { class: 'form-msg' });
     const fileIn = h('input', { type: 'file', accept: 'image/*', class: 'hidden-file', onchange: async e => {
       const f = e.target.files[0];
@@ -103,47 +179,49 @@ export function installParent(app) {
         const blob = await shrinkImage(f);
         const id = 'photo-' + uid();
         await putBlob(id, blob);
-        const old = getState().rewardPhotoId;
-        if (old) await deleteBlob(old);
+        created.add(id);
         update({ rewardPhotoId: id });
       } catch (err) { photoMsg.textContent = err.message; }
     } });
     return section('child', '👦 아이와 선물',
       h('label', { class: 'field' }, '아이 이름',
-        h('input', { type: 'text', value: s.childName, maxlength: 12, placeholder: '예: 하늘', onchange: e => update({ childName: e.target.value.trim() }) })),
+        h('input', { type: 'text', value: s.childName, maxlength: 12, placeholder: '예: 하늘', oninput: e => updateQuiet({ childName: e.target.value.trim() }) })),
       h('label', { class: 'field' }, '목표 별 개수',
         h('select', { onchange: e => update({ goal: Number(e.target.value) }) },
           Array.from({ length: 26 }, (_, i) => i + 5).map(n => h('option', { value: n, selected: n === s.goal }, `${n}개`)))),
       h('label', { class: 'field' }, '선물 (용돈이면 "1,000원"처럼)',
-        h('input', { type: 'text', value: s.rewardText, maxlength: 30, placeholder: '예: 공룡 장난감', onchange: e => update({ rewardText: e.target.value.trim() }) })),
+        h('input', { type: 'text', value: s.rewardText, maxlength: 30, placeholder: '예: 공룡 장난감', oninput: e => updateQuiet({ rewardText: e.target.value.trim() }) })),
       h('div', { class: 'photo-preview' },
         s.rewardPhotoId
-          ? (app.photoUrl()
-            ? h('button', { class: 'photo-thumb', 'aria-label': '선물 사진 크게 보기', onclick: () => showPhoto(app.photoUrl(), s.rewardText) },
-              h('img', { src: app.photoUrl(), alt: '지금 선물 사진' }))
+          ? (photoUrlFor(s.rewardPhotoId)
+            ? h('button', { class: 'photo-thumb', 'aria-label': '선물 사진 크게 보기', onclick: () => showPhoto(photoUrlFor(s.rewardPhotoId), s.rewardText) },
+              h('img', { src: photoUrlFor(s.rewardPhotoId), alt: '지금 선물 사진' }))
             : h('span', { class: 'hint' }, '사진 불러오는 중…'))
           : h('span', { class: 'photo-empty' }, '🎁', h('small', {}, '사진 없음')),
         h('span', { class: 'hint' }, s.rewardPhotoId ? '지금 선물 사진이에요. 누르면 크게 보여요.' : '아직 선물 사진이 없어요. 사진이 없으면 아이 화면에 🎁가 보여요.')),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: () => fileIn.click() }, s.rewardPhotoId ? '📷 선물 사진 바꾸기' : '📷 선물 사진 넣기'),
-        s.rewardPhotoId ? h('button', { class: 'btn', onclick: async () => {
-          await deleteBlob(s.rewardPhotoId); update({ rewardPhotoId: null });
-        } }, '사진 빼기') : null,
+        s.rewardPhotoId ? h('button', { class: 'btn', onclick: () => update({ rewardPhotoId: null }) }, '사진 빼기') : null,
         fileIn, photoMsg),
       h('label', { class: 'switch' },
-        h('input', { type: 'checkbox', checked: s.settings.giftSecret, onchange: e => update({ settings: { ...getState().settings, giftSecret: e.target.checked } }) }),
+        h('input', { type: 'checkbox', checked: s.settings.giftSecret, onchange: e => update({ settings: { ...draft.settings, giftSecret: e.target.checked } }) }),
         '🤫 선물 비밀로 하기 (별판이 다 차면 아이가 상자를 열어 확인해요)'),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', disabled: !full, onclick: async () => {
+          const dirty = isDirty(getState(), draft);
+          const nextGift = (draft.rewardQueue || [])[0];
+          const q = (nextGift ? `선물을 줬나요? 새 별판을 시작하고, 다음 선물은 '${nextGift.text}'로 바뀌어요.` : '선물을 줬나요? 새 별판을 시작할게요.')
+            + (dirty ? '\n(저장하지 않은 내용도 함께 저장돼요)' : '');
+          if (!confirm(q)) return;
+          if (dirty) await commit();
           const cur = getState();
-          const nextGift = (cur.rewardQueue || [])[0];
-          if (!confirm(nextGift ? `선물을 줬나요? 새 별판을 시작하고, 다음 선물은 '${nextGift.text}'로 바뀌어요.` : '선물을 줬나요? 새 별판을 시작할게요.')) return;
           const next = completeBoard(cur, Date.now());
           if (nextGift && cur.rewardPhotoId && cur.rewardPhotoId !== next.rewardPhotoId) await deleteBlob(cur.rewardPhotoId);
-          update(next);
+          draft = makeDraft(next);
+          setState(next);
         } }, '🎁 선물 줬어요 → 새 별판'),
       ),
-      starCountEditor(s),
+      starCountEditor(real),
       giftQueue(s));
   }
 
@@ -178,8 +256,8 @@ export function installParent(app) {
       const text = name.value.trim();
       if (!text) { pickMsg.textContent = '선물 이름을 적어 주세요.'; return; }
       let photoId = null;
-      if (photoBlob) { photoId = 'photo-' + uid(); await putBlob(photoId, photoBlob); }
-      update({ rewardQueue: [...(getState().rewardQueue || []), { id: 'q-' + uid(), text, photoId }] });
+      if (photoBlob) { photoId = 'photo-' + uid(); await putBlob(photoId, photoBlob); created.add(photoId); }
+      update({ rewardQueue: [...(draft.rewardQueue || []), { id: 'q-' + uid(), text, photoId }] });
     };
     const rows = queue.map((q, i) => h('div', { class: 'queue-row' },
       h('span', { class: 'queue-no' }, `${i + 1}`),
@@ -189,8 +267,7 @@ export function installParent(app) {
       h('span', { class: 'queue-name' }, q.text),
       h('button', { class: 'btn danger small', onclick: async () => {
         if (!confirm(`다음 선물 '${q.text}'를 지울까요?`)) return;
-        if (q.photoId) await deleteBlob(q.photoId);
-        update({ rewardQueue: getState().rewardQueue.filter(x => x.id !== q.id) });
+        update({ rewardQueue: draft.rewardQueue.filter(x => x.id !== q.id) });
       } }, '삭제')));
     return h('div', { class: 'recorder' },
       h('p', { class: 'sub' }, '🎁 다음 선물 미리 정해 두기'),
@@ -214,29 +291,30 @@ export function installParent(app) {
   }
 
   function tasksSection(s) {
-    const setTask = (id, patch) => update({ tasks: getState().tasks.map(t => (t.id === id ? { ...t, ...patch } : t)) });
+    const setTaskIn = (id, patch) => draft.tasks.map(t => (t.id === id ? { ...t, ...patch } : t));
+    const setTask = (id, patch) => update({ tasks: draft.tasks.map(t => (t.id === id ? { ...t, ...patch } : t)) });
     const rows = s.tasks.map(t => h('div', { class: 'task-row' },
       h('button', { class: 'emoji-btn', 'aria-label': `${t.name} 그림 바꾸기`, onclick: () => emojiPicker(t.emoji, em => setTask(t.id, { emoji: em })) }, t.emoji),
-      h('input', { type: 'text', value: t.name, maxlength: 14, 'aria-label': '할 일 이름', onchange: e => { if (e.target.value.trim()) setTask(t.id, { name: e.target.value.trim() }); } }),
+      h('input', { type: 'text', value: t.name, maxlength: 14, 'aria-label': '할 일 이름', oninput: e => { if (e.target.value.trim()) updateQuiet({ tasks: setTaskIn(t.id, { name: e.target.value.trim() }) }); } }),
       h('select', { class: 'limit-select', 'aria-label': `${t.name} 하루 최대 횟수`, onchange: e => setTask(t.id, { dailyLimit: e.target.value ? Number(e.target.value) : null }) },
         [['', '하루 제한 없음'], ['1', '하루 1번'], ['2', '하루 2번'], ['3', '하루 3번'], ['5', '하루 5번']].map(([v, label]) =>
           h('option', { value: v, selected: String(t.dailyLimit ?? '') === v }, label))),
       h('button', { class: 'btn danger small', disabled: s.tasks.length <= 1, onclick: () => {
-        if (confirm(`'${t.name}' 버튼을 지울까요?`)) update({ tasks: getState().tasks.filter(x => x.id !== t.id) });
+        if (confirm(`'${t.name}' 버튼을 지울까요?`)) update({ tasks: draft.tasks.filter(x => x.id !== t.id) });
       } }, '삭제')));
     return section('tasks', '🧸 할 일 버튼',
       h('p', { class: 'hint' }, '하루 최대 횟수를 정하면, 그만큼 하면 버튼에 "오늘은 끝!"이 보이고 별이 더 생기지 않아요.'),
       rows,
       h('button', { class: 'btn wide', onclick: () => emojiPicker(null, em => {
         const name = prompt('할 일 이름을 적어 주세요 (예: 방에서 혼자 자기)');
-        if (name && name.trim()) update({ tasks: [...getState().tasks, { id: 't-' + uid(), emoji: em, name: name.trim().slice(0, 14), dailyLimit: null }] });
+        if (name && name.trim()) update({ tasks: [...draft.tasks, { id: 't-' + uid(), emoji: em, name: name.trim().slice(0, 14), dailyLimit: null }] });
       }) }, '➕ 할 일 추가'));
   }
 
   // 3) 목소리
-  function voicesSection(s) {
-    const setVoice = (id, patch) => update({ voices: getState().voices.map(v => (v.id === id ? { ...v, ...patch } : v)) });
-    const rows = s.voices.map(v => h('div', { class: 'voice-row' + (v.enabled ? '' : ' off') },
+  function voicesSection(s, real) {
+    const setVoice = (id, patch) => updateNow({ voices: getState().voices.map(v => (v.id === id ? { ...v, ...patch } : v)) });
+    const rows = real.voices.map(v => h('div', { class: 'voice-row' + (v.enabled ? '' : ' off') },
       h('span', { class: 'voice-face' }, v.face),
       h('span', { class: 'voice-name' }, v.name,
         h('small', {}, v.purpose === 'alert' ? ' 알림용' : ' 칭찬용')),
@@ -245,16 +323,18 @@ export function installParent(app) {
       h('button', { class: 'btn danger small', onclick: async () => {
         if (!confirm(`'${v.name}' 녹음을 지울까요?`)) return;
         await deleteBlob(v.id);
-        update({ voices: getState().voices.filter(x => x.id !== v.id), alarms: getState().alarms.map(a => (a.voiceId === v.id ? { ...a, voiceId: null } : a)) });
+        const unlink = list => list.map(a => (a.voiceId === v.id ? { ...a, voiceId: null } : a));
+        draft = { ...draft, alarms: unlink(draft.alarms) };
+        updateNow({ voices: getState().voices.filter(x => x.id !== v.id), alarms: unlink(getState().alarms) });
       } }, '삭제')));
     return section('voices', '🎤 가족 목소리 녹음',
       h('p', { class: 'hint' }, '엄마·아빠가 직접 녹음한 칭찬이 별 받을 때 효과음 뒤에 나와요. 녹음이 없으면 효과음만 나와요.'),
       rows.length ? rows : h('p', { class: 'hint' }, '아직 녹음한 목소리가 없어요.'),
       recorder(),
       h('label', { class: 'field' }, '칭찬 말풍선 문장 (한 줄에 하나, {이름}은 아이 이름으로 바뀌어요)',
-        h('textarea', { rows: 6, onchange: e => {
+        h('textarea', { rows: 6, oninput: e => {
           const lines = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
-          if (lines.length) update({ phrases: lines });
+          if (lines.length) updateQuiet({ phrases: lines });
         } }, s.phrases.join('\n'))));
   }
 
@@ -302,7 +382,7 @@ export function installParent(app) {
       const id = 'rec-' + uid();
       await putBlob(id, blob);
       const v = { id, kind: 'recording', face: face.value, name: name.value.trim() || '가족', purpose: purpose.value, enabled: true };
-      update({ voices: [...getState().voices, v] });
+      updateNow({ voices: [...getState().voices, v] });
     };
     return h('div', { class: 'recorder' },
       h('p', { class: 'sub' }, '가족 목소리 녹음하기'),
@@ -318,12 +398,12 @@ export function installParent(app) {
       return h('div', { class: 'voice-row' + (a.enabled ? '' : ' off') },
         h('span', { class: 'voice-face' }, task ? task.emoji : '⏰'),
         h('span', { class: 'voice-name' }, `${a.time} ${days}`, h('small', {}, ` ${a.text || ''}${a.timerMinutes ? ` · 타이머 ${a.timerMinutes}분` : ''}`)),
-        h('button', { class: 'btn small', onclick: () => update({ alarms: getState().alarms.map(x => (x.id === a.id ? { ...x, enabled: !x.enabled } : x)) }) }, a.enabled ? '켜짐' : '꺼짐'),
+        h('button', { class: 'btn small', onclick: () => update({ alarms: draft.alarms.map(x => (x.id === a.id ? { ...x, enabled: !x.enabled } : x)) }) }, a.enabled ? '켜짐' : '꺼짐'),
         h('button', { class: 'btn small', onclick: () => { editingAlarmId = a.id; go('parent'); } }, '수정'),
         h('button', { class: 'btn danger small', onclick: () => {
           if (!confirm('이 알람을 지울까요?')) return;
           if (editingAlarmId === a.id) editingAlarmId = null;
-          update({ alarms: getState().alarms.filter(x => x.id !== a.id) });
+          update({ alarms: draft.alarms.filter(x => x.id !== a.id) });
         } }, '삭제'));
     });
 
@@ -350,7 +430,7 @@ export function installParent(app) {
       if (!chosenDays.size) { msg.textContent = '요일을 하나 이상 골라 주세요.'; return; }
       const alarm = { id: editing ? editing.id : 'al-' + uid(), time: time.value, days: [...chosenDays].sort(), taskId: task.value,
         voiceId: voice.value || null, text: text.value.trim(), timerMinutes: Number(minutes.value), enabled: editing ? editing.enabled : true };
-      const list = getState().alarms;
+      const list = draft.alarms;
       editingAlarmId = null;
       update({ alarms: editing ? list.map(x => (x.id === alarm.id ? alarm : x)) : [...list, alarm] });
     };
@@ -368,10 +448,10 @@ export function installParent(app) {
   // 5) 설정
   function settingsSection(s) {
     const toggle = (key, label) => h('label', { class: 'switch' },
-      h('input', { type: 'checkbox', checked: s.settings[key], onchange: e => update({ settings: { ...getState().settings, [key]: e.target.checked } }) }), label);
+      h('input', { type: 'checkbox', checked: s.settings[key], onchange: e => update({ settings: { ...draft.settings, [key]: e.target.checked } }) }), label);
     const effect = (value, label) => h('label', { class: 'switch' },
       h('input', { type: 'radio', name: 'star-effect', value, checked: s.settings.starEffect === value,
-        onchange: () => update({ settings: { ...getState().settings, starEffect: value } }) }), label);
+        onchange: () => update({ settings: { ...draft.settings, starEffect: value } }) }), label);
     return section('settings', '🔊 소리와 효과',
       toggle('sound', '소리·목소리 켜기'),
       toggle('bonus', '준비 타이머 시간 안에 해내면 보너스 ⚡별 1개 더'),
@@ -415,7 +495,7 @@ export function installParent(app) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     flash = SAVED_MSG;
     openSections.add('backup');
-    update({ lastBackupAt: now });
+    updateNow({ lastBackupAt: now });
   }
 
   // 백업 알림 (2주마다)
@@ -444,14 +524,31 @@ export function installParent(app) {
       saveState(restored);
       flash = '백업을 불러왔어요.';
       openSections.add('backup');
+      await discard();
+      draft = makeDraft(restored);
       setState(restored);
     } });
     const save = () => saveBackupFile();
-    return section('backup', '💾 백업',
+    // 처음 상태로 되돌리기 (모든 기록·설정·녹음·사진 지우기)
+    const resetAll = async () => {
+      if (!confirm('⚠️ 칭찬별을 처음 상태로 되돌릴까요?\n\n별·기록·할 일·선물·녹음·사진·알람이 모두 지워져요.\n지운 뒤에는 되돌릴 수 없어요. (백업 파일이 있으면 "백업 불러오기"로 살릴 수 있어요)')) return;
+      if (!confirm('정말 모두 지울까요? 마지막으로 확인해요.')) return;
+      for (const id of await listBlobIds()) await deleteBlob(id);
+      const fresh = createDefaultState();
+      created = new Set();
+      draft = makeDraft(fresh);
+      setState(fresh);
+      showToast('처음 상태로 되돌렸어요 🧹', 2500);
+      go('kid');
+    };
+    return section('backup', '💾 백업과 초기화',
       h('p', { class: 'hint' }, '폰을 바꾸거나 기록이 지워질 때를 대비해 가끔 저장해 두세요. 녹음과 사진도 함께 저장돼요.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: save }, '백업 파일 저장'),
         h('button', { class: 'btn', onclick: () => fileIn.click() }, '백업 불러오기'), fileIn),
-      msg);
+      msg,
+      h('p', { class: 'sub' }, '🧹 처음 상태로 되돌리기'),
+      h('p', { class: 'hint' }, '모든 별·기록·할 일·선물·녹음·사진·알람을 지우고 처음 설치한 상태로 돌아가요. 먼저 "백업 파일 저장"을 해 두세요.'),
+      h('button', { class: 'btn danger wide', onclick: resetAll }, '🧹 모두 지우고 처음부터'));
   }
 }
