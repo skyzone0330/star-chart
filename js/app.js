@@ -98,11 +98,12 @@ let depth = 0;          // 0: 별판, 1: 다른 화면에 들어와 있음
 let ignorePop = false;  // 앱이 스스로 history.back() 했을 때 생기는 popstate는 무시
 const leaveGuards = {}; // 화면별 "나가기 전 확인" (예: 부모 메뉴 저장 안 함)
 // 별판 지킴이: 별판 아래에 한 칸을 더 깔아 둠 → 별판에서 뒤로가기를 누르면 바로 닫히지 않고 "한 번 더 누르면 닫혀요"
-// (크롬은 사용자가 화면을 만지기 전에 만든 칸은 건너뛰므로, 처음 터치할 때 깔아 둠)
+// (크롬은 사용자가 '누른 상태'가 아닐 때 만든 칸은 건너뜀. 폰 터치는 손을 뗄 때(click) 눌렀다고 인정되므로 그때 깔아 둠)
 let atBase = true;      // 지킴이 칸이 아직 없음 (뒤로가기를 누르면 바로 닫힘)
 let exitTimer = null;
+const userActive = () => navigator.userActivation ? navigator.userActivation.isActive : true;
 function ensureGuard() {
-  if (!atBase) return;
+  if (!atBase || !userActive()) return;
   history.pushState({ starChart: 'kid' }, '');
   atBase = false;
   clearTimeout(exitTimer); exitTimer = null;
@@ -136,7 +137,7 @@ window.addEventListener('popstate', e => {
   atBase = true;
   showToast('한 번 더 누르면 칭찬별이 닫혀요', 2000);
   clearTimeout(exitTimer);
-  exitTimer = setTimeout(ensureGuard, 2000);
+  exitTimer = setTimeout(() => { exitTimer = null; ensureGuard(); }, 2000); // 2초 뒤 다음 터치 때 다시 깔림
 });
 
 const screens = { kid: () => renderKid(root, state, { actions, photoUrl: photo.url, incoming }) };
@@ -151,6 +152,7 @@ export function render() {
 
 // 휴대폰은 첫 터치 때 소리를 깨워 둬야 나중에(알람·타이머) 소리가 남
 document.addEventListener('pointerdown', () => { sound.unlock(); sound.preload(); if (!exitTimer) ensureGuard(); }, { capture: true });
+for (const ev of ['click', 'keydown', 'touchend']) document.addEventListener(ev, () => { if (!exitTimer) ensureGuard(); }, { capture: true });
 
 try {
   render();
