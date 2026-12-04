@@ -1,5 +1,5 @@
 import { test, assert, assertEqual } from './harness.js';
-import { pickVoice, fillPhrase, pickPhrase } from '../js/voices.js';
+import { pickVoice, fillPhrase, pickPhrase, nameWord } from '../js/voices.js';
 
 const V = [
   { id: 'c1', kind: 'character', preset: 'chick', purpose: 'praise', enabled: true },
@@ -33,21 +33,26 @@ test('fillPhrase picks 야/아 by last letter', () => {
   assertEqual(fillPhrase('잘했어 {이름}야!', '젬젬♡'), '잘했어 젬젬아♡!', 'symbol goes after 아');
   assertEqual(fillPhrase('{이름}야 최고', '도윤 💙'), '도윤아 💙 최고');
 });
-test('fillPhrase picks 이/가, 은/는, 을/를, 와/과, 랑/이랑', () => {
-  assertEqual(fillPhrase('{이름}가 해냈어', '하늘'), '하늘이 해냈어');
+test('fillPhrase: 받침 있는 이름은 부를 때 빼고 "이"를 붙임 (젬젬이가)', () => {
+  assertEqual(fillPhrase('{이름}가 해냈어', '하늘'), '하늘이가 해냈어');
+  assertEqual(fillPhrase('{이름}이 해냈어', '하늘'), '하늘이가 해냈어');
   assertEqual(fillPhrase('{이름}이 해냈어', '지우'), '지우가 해냈어');
-  assertEqual(fillPhrase('{이름}는 최고', '하늘'), '하늘은 최고');
+  assertEqual(fillPhrase('{이름}는 최고', '하늘'), '하늘이는 최고');
   assertEqual(fillPhrase('{이름}은 최고', '지우'), '지우는 최고');
-  assertEqual(fillPhrase('{이름}를 사랑해', '하늘'), '하늘을 사랑해');
-  assertEqual(fillPhrase('{이름}와 함께', '하늘'), '하늘과 함께');
+  assertEqual(fillPhrase('{이름}를 사랑해', '하늘'), '하늘이를 사랑해');
+  assertEqual(fillPhrase('{이름}와 함께', '하늘'), '하늘이와 함께');
   assertEqual(fillPhrase('{이름}랑 놀자', '하늘'), '하늘이랑 놀자');
   assertEqual(fillPhrase('{이름}이랑 놀자', '지우'), '지우랑 놀자');
-  assertEqual(fillPhrase('{이름}가 최고', '젬젬♡'), '젬젬♡이 최고', 'other particles keep symbol in place');
+  assertEqual(fillPhrase('{이름}도 반짝반짝', '젬젬♡'), '젬젬이도♡ 반짝반짝');
+  assertEqual(fillPhrase('{이름}이도 반짝', '젬젬'), '젬젬이도 반짝', 'already wrote 이');
+  assertEqual(fillPhrase('역시 우리 {이름}!', '젬젬♡'), '역시 우리 젬젬이♡!');
+  assertEqual(fillPhrase('{이름} 덕분에', '지우'), '지우 덕분에');
+  assertEqual(fillPhrase('{이름}는 정말 자랑스러워!', '젬젬♡'), '젬젬이는♡ 정말 자랑스러워!');
+  assertEqual(fillPhrase('{이름}가 최고야!', '젬젬♡'), '젬젬이가♡ 최고야!');
 });
-test('fillPhrase leaves non-Korean names and non-particles alone', () => {
+test('fillPhrase leaves non-Korean names alone', () => {
   assertEqual(fillPhrase('잘했어 {이름}야!', 'Leo'), '잘했어 Leo야!');
-  assertEqual(fillPhrase('{이름}아빠', '하늘'), '하늘아빠');
-  assertEqual(fillPhrase('멋지다 {이름}!', '지우'), '멋지다 지우!');
+  assertEqual(fillPhrase('멋지다 {이름}!', 'Leo'), '멋지다 Leo!');
 });
 test('pickPhrase picks from list', () => {
   assertEqual(pickPhrase(['a', 'b'], () => 0.99), 'b');
@@ -56,4 +61,10 @@ test('pickPhrase picks from list', () => {
 test('pickVoice keeps characters when speech exists even if no Korean voice listed yet', () => {
   const v = [{ id: 'c1', kind: 'character', preset: 'chick', purpose: 'praise', enabled: true }];
   assertEqual(pickVoice(v, 'praise', { hasKoreanTTS: true }, () => 0).id, 'c1');
+});
+
+test('nameWord adds 이 after 받침 (title)', () => {
+  assertEqual(nameWord('젬젬♡'), '젬젬이♡');
+  assertEqual(nameWord('지우'), '지우');
+  assertEqual(nameWord('Leo'), 'Leo');
 });

@@ -75,7 +75,7 @@ export function installTimer(app) {
     root.replaceChildren(h('main', { class: 'timer-setup' },
       h('header', { class: 'top' },
         h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
-        h('h1', {}, '⏰ 준비 타이머')),
+        h('h1', {}, '⏱️ 준비 타이머')),
       h('h2', { class: 'step' }, '1. 무엇을 할까요?'),
       h('div', { class: 'pick-grid' }, taskBtns),
       h('h2', { class: 'step' }, '2. 얼마 동안?'),

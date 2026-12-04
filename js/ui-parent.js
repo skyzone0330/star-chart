@@ -63,24 +63,27 @@ export function installParent(app) {
   const draftPhotos = {};    // 저장 전 사진 미리보기 주소
 
   // ---- 잠금 화면 ----
+  let gateEl = null; // 지금 떠 있는 잠금 화면 (다른 일로 화면을 다시 그려도 문제가 바뀌지 않게)
   registerScreen('gate', () => {
+    if (gateEl && root.contains(gateEl)) return;
     const a = 6 + Math.floor(Math.random() * 4);
     const b = 6 + Math.floor(Math.random() * 4);
     const input = h('input', { type: 'number', inputmode: 'numeric', class: 'gate-input', 'aria-label': '답' });
     const msg = h('p', { class: 'form-msg', role: 'alert' });
     const check = () => {
       if (Number(input.value) === a * b) { draft = makeDraft(getState()); created = new Set(); go('parent'); }
-      else { msg.textContent = '틀렸어요. 다시 해 볼까요?'; setTimeout(() => go('gate'), 900); }
+      else { msg.textContent = '틀렸어요. 다시 해 볼까요?'; setTimeout(() => { gateEl = null; go('gate'); }, 900); }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
-    root.replaceChildren(h('main', { class: 'gate' },
+    gateEl = h('main', { class: 'gate' },
       h('header', { class: 'top' },
         h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: actions.goHome }, '⬅️'),
         h('h1', {}, '엄마·아빠 확인')),
       h('p', { class: 'gate-q' }, `${a} × ${b} = ?`),
       input,
-      h('button', { class: 'btn primary wide', onclick: check }, '확인'),
-      msg));
+      h('button', { class: 'btn primary wide gate-ok', onclick: check }, '확인'),
+      msg);
+    root.replaceChildren(gateEl);
     input.focus();
   });
 
@@ -345,7 +348,7 @@ export function installParent(app) {
       h('p', { class: 'sub' }, '💡 추천 문장 (누르면 추가돼요)'),
       h('div', { class: 'chips' }, PHRASE_IDEAS.filter(p => !s.phrases.includes(p)).map(p =>
         h('button', { class: 'chip', onclick: () => update({ phrases: [...draft.phrases, p] }) }, '＋ ' + p.replaceAll('{이름}', '○○')))),
-      h('p', { class: 'hint' }, '{이름} 뒤의 야/아, 가/이, 는/은, 를/을은 이름에 맞게 저절로 바뀌어요. (하늘아 / 지우야)'));
+      h('p', { class: 'hint' }, '{이름} 뒤의 야/아, 가/이, 는/은, 를/을은 이름에 맞게 저절로 바뀌어요. (하늘아 / 지우야, 젬젬이가 / 젬젬이는)'));
   }
 
   function recorder() {
@@ -356,7 +359,7 @@ export function installParent(app) {
       h('option', { value: 'alert' }, '알림용 (예: 옷 입을 시간이야!)'));
     const status = h('p', { class: 'hint', role: 'status' });
     const recBtn = h('button', { class: 'btn primary' }, '🔴 녹음 시작 (최대 5초)');
-    const saveBtn = h('button', { class: 'btn', disabled: true }, '저장');
+    const saveBtn = h('button', { class: 'btn', disabled: true }, '✔️ 이 녹음 쓰기');
     const playBtn = h('button', { class: 'btn', disabled: true }, '▶ 들어보기');
     let blob = null;
 
@@ -375,7 +378,7 @@ export function installParent(app) {
       rec.onstop = () => {
         stream.getTracks().forEach(t => t.stop());
         blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
-        status.textContent = '녹음됐어요. 들어보고 저장하세요.';
+        status.textContent = '녹음됐어요. 들어보고 마음에 들면 "이 녹음 쓰기"를 눌러요.';
         recBtn.disabled = false; recBtn.textContent = '🔴 다시 녹음';
         saveBtn.disabled = false; playBtn.disabled = false;
       };
@@ -430,7 +433,7 @@ export function installParent(app) {
     const task = h('select', { 'aria-label': '할 일' }, s.tasks.map(t => h('option', { value: t.id, selected: editing?.taskId === t.id }, `${t.emoji} ${t.name}`)));
     const text = h('input', { type: 'text', value: editing ? editing.text || '' : '', placeholder: '예: 어린이집 갈 준비하자!', maxlength: 30, 'aria-label': '알림 문구' });
     const voice = h('select', { 'aria-label': '목소리' },
-      h('option', { value: '' }, '목소리: 알림용 녹음이 있으면 그 목소리, 없으면 알림음만'),
+      h('option', { value: '' }, '목소리: 자동 (알림용 녹음 또는 알림음)'),
       s.voices.map(v => h('option', { value: v.id, selected: editing?.voiceId === v.id }, `${v.face} ${v.name}${v.kind === 'recording' ? ' (녹음)' : ''}`)));
     const curMin = editing ? editing.timerMinutes : 10;
     const minutes = h('select', { 'aria-label': '자동 타이머' }, [0, 5, 10, 15, 20].map(m => h('option', { value: m, selected: m === curMin }, m ? `울린 뒤 ${m}분 타이머` : '타이머 없음')));
@@ -462,7 +465,7 @@ export function installParent(app) {
     const effect = (value, label) => h('label', { class: 'switch' },
       h('input', { type: 'radio', name: 'star-effect', value, checked: s.settings.starEffect === value,
         onchange: () => update({ settings: { ...draft.settings, starEffect: value } }) }), label);
-    return section('settings', '🔊 소리와 효과',
+    return section('settings', '⚙️ 설정',
       toggle('sound', '소리·목소리 켜기'),
       toggle('bonus', '준비 타이머 시간 안에 해내면 보너스 ⚡별 1개 더'),
       toggle('repeatGuard', '연타 막기: 별 받은 뒤 10초 동안은 다른 별을 못 받아요'),

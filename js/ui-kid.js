@@ -1,6 +1,7 @@
 // 아이 화면, 축하 장면, 선물 화면, 별 날아가기
 import { h, showPhoto, delay } from './dom.js';
 import { isBoardFull, boardColumns, countToday, rewardProgress } from './board.js';
+import { nameWord } from './voices.js';
 import { starSvg } from './star-svg.js';
 
 export const TILE_COLORS = ['#FFD6E0', '#C9F2D4', '#CDE7FF', '#FFE7B3', '#E6D9FF', '#FFDCC7', '#D2F4F1'];
@@ -75,13 +76,15 @@ function taskTile(t, i, state, actions, now) {
 let justOpened = false; // 방금 상자를 열었으면 등장 효과를 한 번 보여 줌
 
 export function renderKid(root, state, { actions, photoUrl, incoming = 0, now = Date.now() }) {
-  const title = state.childName ? `${state.childName}의 칭찬별` : '칭찬별';
+  const title = state.childName ? `${nameWord(state.childName)}의 칭찬별` : '칭찬별';
   const header = h('header', { class: 'top' },
     h('h1', {}, title),
-    h('button', { class: 'icon-btn', 'aria-label': '준비 타이머', onclick: actions.openTimerSetup }, '⏰'),
+    h('button', { class: 'icon-btn', 'aria-label': '준비 타이머', onclick: actions.openTimerSetup }, '⏱️'),
     h('button', { class: 'icon-btn', 'aria-label': '부모 메뉴', onclick: actions.openParent }, '⚙️'));
 
-  if (isBoardFull(state)) {
+  // 방금 받은 별로 별판이 다 찼다면, 별이 날아와 앉을 때까지는 원래 화면을 보여 줌
+  const fillingNow = incoming > 0 && state.stars.length - incoming < state.goal;
+  if (isBoardFull(state) && !fillingNow) {
     const extra = state.stars.length - state.goal;
     const extraIncoming = Math.min(extra, incoming);
     const closed = state.settings.giftSecret && !state.giftOpened;
@@ -160,6 +163,9 @@ export function showToast(text, ms = 1800) {
   setTimeout(() => el.remove(), ms);
 }
 
+// 말풍선 줄바꿈: ♡·이모지 같은 기호가 앞 글자와 떨어져 다음 줄로 가지 않게 붙여 둠
+const glueSymbols = t => t.replace(/([가-힣A-Za-z0-9])(?=[^\s가-힣A-Za-z0-9.,!?~'"()])/gu, '$1\u2060');
+
 export function showCelebration({ face, text, bonus }) {
   const clouds = [h('i', { class: 'cloud c1' }), h('i', { class: 'cloud c2' })];
   const confetti = Array.from({ length: 24 }, (_, i) => h('i', {
@@ -170,7 +176,7 @@ export function showCelebration({ face, text, bonus }) {
     clouds, confetti,
     h('div', { class: 'big-star' }, starSvg('filled', { size: 200, sparkle: true })),
     bonus ? h('div', { class: 'bonus-star' }, starSvg('bonus', { size: 34 }), ' 보너스 별!') : null,
-    h('div', { class: 'speaker' }, h('span', { class: 'face' }, face), h('span', { class: 'bubble' }, text)));
+    h('div', { class: 'speaker' }, h('span', { class: 'face' }, face), h('span', { class: 'bubble' }, glueSymbols(text))));
   document.body.append(el);
   return el;
 }

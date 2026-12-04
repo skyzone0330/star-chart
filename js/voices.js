@@ -8,24 +8,31 @@ export function pickVoice(voices, purpose, { hasKoreanTTS }, rng = Math.random, 
   return fresh[Math.floor(rng() * fresh.length)] || fresh[0];
 }
 
-// 이름 뒤 조사를 받침에 맞게 고름 (하늘아 / 지우야, 하늘이 / 지우가 …)
-// [받침 없을 때, 받침 있을 때]
-const PAIR = { 야: ['야', '아'], 아: ['야', '아'], 가: ['가', '이'], 이: ['가', '이'], 는: ['는', '은'], 은: ['는', '은'],
-  를: ['를', '을'], 을: ['를', '을'], 와: ['와', '과'], 과: ['와', '과'], 랑: ['랑', '이랑'], 이랑: ['랑', '이랑'] };
-const isHangul = ch => ch >= '가' && ch <= '힣';
+// 이름을 자연스럽게 넣기
+// - 부를 때: 하늘아 / 지우야 (이름 끝 기호는 뒤로: 젬젬아♡)
+// - 그 밖에는 받침 있는 이름에 '이'를 붙여 부르는 말처럼: 젬젬이가, 젬젬이는, 젬젬이도, 역시 우리 젬젬이!
+// - 조사는 받침에 맞게: 가/이, 는/은, 를/을, 와/과, 랑/이랑
+const VOWEL_FORM = { 가: '가', 이: '가', 는: '는', 은: '는', 를: '를', 을: '를', 와: '와', 과: '와', 랑: '랑', 이랑: '랑' };
+
+export function nameWord(name) {
+  const m = (name || '').match(/^(.*[가-힣])([^가-힣]*)$/s);
+  if (!m) return name || '';
+  const batchim = (m[1].charCodeAt(m[1].length - 1) - 0xAC00) % 28 !== 0;
+  return m[1] + (batchim ? '이' : '') + m[2];
+}
 
 export function fillPhrase(text, name) {
   const n = name || '우리 아기';
   // 이름 끝의 기호·이모지(♡, 💙 등)는 떼어 두고 마지막 한글 글자로 받침을 봄
   const m = n.match(/^(.*[가-힣])([^가-힣]*)$/s);
-  const core = m ? m[1] : n, tail = m ? m[2] : '';
-  const last = core[core.length - 1];
-  const batchim = isHangul(last) && (last.charCodeAt(0) - 0xAC00) % 28 !== 0;
-  return text.replace(/\{이름\}(이랑|랑|야|아|가|이|는|은|를|을|와|과)?(?![가-힣])|\{이름\}/g, (all, pt) => {
-    if (!pt || !m) return n + (pt || '');
-    const chosen = PAIR[pt][batchim ? 1 : 0];
-    // 부르는 말(야/아)은 기호를 뒤로: 젬젬♡ → 젬젬아♡
-    return (pt === '야' || pt === '아') ? core + chosen + tail : n + chosen;
+  if (!m) return text.replaceAll('{이름}', n);
+  const [, core, tail] = m;
+  const batchim = (core.charCodeAt(core.length - 1) - 0xAC00) % 28 !== 0;
+  const base = batchim ? core + '이' : core; // 젬젬 → 젬젬이
+  return text.replace(/\{이름\}(?:이(?=[가-힣]))?([가-힣]*)/g, (all, rest) => {
+    if (rest === '야' || rest === '아') return core + (batchim ? '아' : '야') + tail;
+    if (VOWEL_FORM[rest]) return base + VOWEL_FORM[rest] + tail;
+    return base + rest + tail;
   });
 }
 

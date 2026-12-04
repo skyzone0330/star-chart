@@ -66,7 +66,13 @@ export const actions = {
     busy = true;
     try {
       const wasFull = isBoardFull(state);
-      await praise({ extra, bonus });
+      const praising = praise({ extra, bonus });
+      const dy = window.scrollY;
+      if (dy > 0) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        if (fromRect) fromRect = { left: fromRect.left, width: fromRect.width, height: fromRect.height, top: fromRect.top + dy };
+      }
+      await praising;
       const n = bonus ? 2 : 1;
       incoming = n;
       setState(addStar(state, { taskId, bonus, inTime }));
