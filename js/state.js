@@ -36,7 +36,7 @@ export function createDefaultState() {
     voices: [], // 가족이 직접 녹음한 목소리만 들어감
     alarms: [],
     alarmFired: {},
-    settings: { sound: true, bonus: true, starEffect: 'fly', giftSecret: false }, // starEffect: 'fly'(날아와요) | 'instant'(바로 채워져요)
+    settings: { sound: true, bonus: true, starEffect: 'fly', giftSecret: false, repeatGuard: true }, // starEffect: 'fly'(날아와요) | 'instant'(바로 채워져요)
     activeTimer: null,
     giftOpened: false, // 비밀 선물 상자를 아이가 열었는지 (새 별판에서 다시 닫힘)
     lastBackupAt: null, // 마지막으로 백업 파일을 저장한 시각

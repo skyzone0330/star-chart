@@ -12,7 +12,7 @@ test('default state has 7 tasks, goal 10, 6 phrases, no built-in voices', () => 
   assertEqual(s.goal, 10);
   assertEqual(s.phrases.length, 6);
   assertEqual(s.voices, []);
-  assertEqual(s.settings, { sound: true, bonus: true, starEffect: 'fly', giftSecret: false });
+  assertEqual(s.settings, { sound: true, bonus: true, starEffect: 'fly', giftSecret: false, repeatGuard: true });
   assert(s.tasks.some(t => t.name === '방에서 혼자 자기'), '혼자 자기 포함');
 });
 test('loadState on empty storage returns default', () => {
@@ -22,7 +22,7 @@ test('loadState merges partial saved data', () => {
   const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ childName: '하늘', settings: { bonus: false }, tasks: 'bad' }) });
   const s = loadState(st);
   assertEqual(s.childName, '하늘');
-  assertEqual(s.settings, { sound: true, bonus: false, starEffect: 'fly', giftSecret: false });
+  assertEqual(s.settings, { sound: true, bonus: false, starEffect: 'fly', giftSecret: false, repeatGuard: true });
   assertEqual(s.tasks.length, 7, 'non-array tasks ignored');
 });
 test('loadState on invalid JSON returns default', () => {
@@ -70,7 +70,7 @@ test('loadState drops old character voices but keeps family recordings', () => {
 });
 test('loadState drops old sound choice settings', () => {
   const st = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ settings: { starSound: 'star-confirm', bonus: false } }) });
-  assertEqual(loadState(st).settings, { sound: true, bonus: false, starEffect: 'fly', giftSecret: false });
+  assertEqual(loadState(st).settings, { sound: true, bonus: false, starEffect: 'fly', giftSecret: false, repeatGuard: true });
 });
 
 test('default tasks have daily limits for teeth, meal, sleep', () => {

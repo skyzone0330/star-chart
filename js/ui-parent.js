@@ -15,6 +15,12 @@ const EMOJIS = ['🪥', '🍚', '🧸', '👕', '👟', '🛏️', '⭐', '🛁'
 const FACES = ['👩', '👨', '👵', '👴', '🧒', '👧', '🙂', '🐶'];
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const MAX_REC_MS = 5000;
+// 칭찬 문장 추천 (4~7세 눈높이)
+const PHRASE_IDEAS = [
+  '{이름}야, 스스로 해냈구나!', '역시 우리 {이름}!', '혼자서도 척척! 멋져!', '끝까지 해냈네, 대단해!',
+  '약속 잘 지켰구나!', '오늘도 한 뼘 더 컸네!', '{이름}가 해내니까 엄마 아빠도 기뻐!', '노력하는 모습이 제일 멋져!',
+  '하이파이브! 🙌', '엄지 척! 👍', '별이 반짝반짝, {이름}도 반짝반짝!', '{이름}는 정말 자랑스러워!',
+  '스스로 하는 {이름}, 최고야!', '와, 벌써 다 했어?', '{이름} 덕분에 기분 좋다!', '사랑해 {이름}야, 잘했어!'];
 
 const pad = n => String(n).padStart(2, '0');
 function when(at) {
@@ -335,7 +341,11 @@ export function installParent(app) {
         h('textarea', { rows: 6, oninput: e => {
           const lines = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
           if (lines.length) updateQuiet({ phrases: lines });
-        } }, s.phrases.join('\n'))));
+        } }, s.phrases.join('\n'))),
+      h('p', { class: 'sub' }, '💡 추천 문장 (누르면 추가돼요)'),
+      h('div', { class: 'chips' }, PHRASE_IDEAS.filter(p => !s.phrases.includes(p)).map(p =>
+        h('button', { class: 'chip', onclick: () => update({ phrases: [...draft.phrases, p] }) }, '＋ ' + p.replaceAll('{이름}', '○○')))),
+      h('p', { class: 'hint' }, '{이름} 뒤의 야/아, 가/이, 는/은, 를/을은 이름에 맞게 저절로 바뀌어요. (하늘아 / 지우야)'));
   }
 
   function recorder() {
@@ -455,6 +465,7 @@ export function installParent(app) {
     return section('settings', '🔊 소리와 효과',
       toggle('sound', '소리·목소리 켜기'),
       toggle('bonus', '준비 타이머 시간 안에 해내면 보너스 ⚡별 1개 더'),
+      toggle('repeatGuard', '연타 막기: 별 받은 뒤 10초 동안은 다른 별을 못 받아요'),
       h('p', { class: 'sub' }, '⭐ 별 받을 때 효과'),
       effect('fly', '별이 날아와요 (누른 버튼에서 별판까지 날아가요)'),
       effect('instant', '별이 바로 채워져요'));

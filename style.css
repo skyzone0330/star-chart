@@ -297,3 +297,9 @@ button { cursor: pointer; border: 0; -webkit-user-select: none; user-select: non
 @keyframes savePulse { 50% { transform: scale(1.06); } }
 .ask-save { display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
 .ask-title { font-size: 1.25rem; font-weight: 800; margin: 4px 0 6px; }
+
+/* 칭찬 문장 추천 */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+.chip { border: 2px dashed #BFD9F2; background: #F5FAFF; color: #2D4E78; border-radius: 999px;
+  padding: 7px 12px; font: inherit; font-size: 0.92rem; cursor: pointer; }
+.chip:active { transform: scale(0.96); }

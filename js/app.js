@@ -59,7 +59,7 @@ export const actions = {
       return false;
     }
     // 준비 타이머 완료(guard:false)는 진짜로 해낸 일이라 막지 않음
-    if (guard && justEarned(state.log, Date.now())) {
+    if (guard && state.settings.repeatGuard !== false && justEarned(state.log, Date.now())) {
       showToast('방금 별 받았어요! 조금 있다가 또 눌러요 😊');
       return false;
     }
